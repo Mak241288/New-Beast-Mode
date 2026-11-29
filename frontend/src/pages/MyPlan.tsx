@@ -4746,6 +4746,24 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
             }
             setShowExercisePickerModal(null);
           }}
+          onSelectMultipleExercises={(selectedList) => {
+            const { dayIdx } = showExercisePickerModal;
+            if (showManualBuilder) {
+              const updated = [...manualDays];
+              if (!updated[dayIdx].exercises) updated[dayIdx].exercises = [];
+              updated[dayIdx].exercises.push(...selectedList);
+              setManualDays(updated);
+            } else if (activePlan) {
+              const targetDayIndex = dayIdx + 1;
+              selectedList.forEach((ex) => handleInlineAddExercise(targetDayIndex, ex));
+            }
+            toast.success(
+              lang === 'en'
+                ? `Added ${selectedList.length} exercises to day! ⚡`
+                : `تمت إضافة ${selectedList.length} تمارين إلى اليوم بنجاح! ⚡`
+            );
+            setShowExercisePickerModal(null);
+          }}
           onClose={() => setShowExercisePickerModal(null)}
         />
       )}

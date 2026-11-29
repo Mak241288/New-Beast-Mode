@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { toast } from '../utils/toast';
 import { api, getCurrentUser } from '../services/api';
-import { Timer, Award, Flame, Dumbbell, CheckCircle2, ChevronRight, Calendar, Info, Utensils, Droplets, Camera, RefreshCw } from 'lucide-react';
+import { Timer, Award, Flame, Dumbbell, CheckCircle2, ChevronRight, ChevronDown, ChevronUp, MoreVertical, Play, Calendar, Info, Utensils, Droplets, Camera, RefreshCw } from 'lucide-react';
 import { translations } from '../utils/translations';
 import { MuscleWikiModal } from '../components/MuscleWikiModal';
 import { SmartNutritionModal } from '../components/SmartNutritionModal';
@@ -52,7 +52,8 @@ export const Dashboard: React.FC<DashboardProps> = ({ lang, onNavigate, user }) 
 
   // Weekly Check-in States
   const [checkInDue, setCheckInDue] = useState(false);
-  const [checkInLoading, setCheckInLoading] = useState(false);
+  const [showTodayToolsMenu, setShowTodayToolsMenu] = useState(false);
+  const [showTodayExercisePreview, setShowTodayExercisePreview] = useState(false);
   const [latestCheckIn, setLatestCheckIn] = useState<any>(null);
   const [showCheckInModal, setShowCheckInModal] = useState(false);
   const [checkInFeel, setCheckInFeel] = useState<'EASY' | 'NORMAL' | 'HARD'>('NORMAL');
@@ -282,54 +283,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ lang, onNavigate, user }) 
     } finally {
       setSubmittingCheckIn(false);
     }
-  };
-
-  const formatProfileSummary = () => {
-    if (!profile) return '';
-    
-    // Map goals
-    const goalMapEn: any = {
-      HYPERTROPHY: 'Build Muscle',
-      LOSE_WEIGHT: 'Lose Weight',
-      STRENGTH: 'Power & Strength',
-      ENDURANCE: 'Cardio & Endurance',
-      ATHLETICISM: 'Athletic Performance'
-    };
-    const goalMapAr: any = {
-      HYPERTROPHY: 'بناء عضلات',
-      LOSE_WEIGHT: 'خسارة وزن',
-      STRENGTH: 'قوة بدنية',
-      ENDURANCE: 'قوة تحمل',
-      ATHLETICISM: 'أداء رياضي متكامل'
-    };
-
-    // Map levels
-    const levelMapEn: any = {
-      beginner: 'Beginner',
-      intermediate: 'Intermediate',
-      advanced: 'Advanced'
-    };
-    const levelMapAr: any = {
-      beginner: 'مبتدئ',
-      intermediate: 'متوسط',
-      advanced: 'متقدم'
-    };
-
-    const goal = lang === 'en' 
-      ? (goalMapEn[profile.fitnessGoal] || profile.fitnessGoal || 'Build Muscle')
-      : (goalMapAr[profile.fitnessGoal] || profile.fitnessGoal || 'بناء عضلات');
-
-    const level = lang === 'en'
-      ? (levelMapEn[profile.fitnessLevel] || profile.fitnessLevel || 'Intermediate')
-      : (levelMapAr[profile.fitnessLevel] || profile.fitnessLevel || 'متوسط');
-
-
-    const days = profile.daysPerWeek || '4';
-    const daysStr = lang === 'en' ? `${days} days/week` : `${days} أيام/الأسبوع`;
-
-    return lang === 'en'
-      ? `Goal: ${goal} · ${level} · ${daysStr}`
-      : `الهدف: ${goal} · ${level} · ${daysStr}`;
   };
 
   useEffect(() => {
@@ -566,67 +519,64 @@ export const Dashboard: React.FC<DashboardProps> = ({ lang, onNavigate, user }) 
   }, [stats]);
 
   return (
-    <div style={{ padding: '20px 0' }}>
-      {/* Header Info Panel */}
-      <div className="glass-panel" style={{ padding: '24px', marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '20px' }}>
-        <div>
-          <h1 style={{ fontSize: '24px', fontWeight: '900', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-            <span>{lang === 'en' ? 'Welcome Back, Beast! ⚡' : 'مرحباً بعودتك، أيها البطل! ⚡'}</span>
-            <span 
-              onClick={async () => {
-                setCheckInLoading(true);
-                try {
-                  const status = await api.getCheckInStatus(true);
-                  setCheckInDue(status.due);
-                  setHasStartedWorkouts(status.hasStartedWorkouts);
-                  setDaysRemaining(status.daysRemaining);
-                  setShowCheckInModal(true);
-                } catch {
-                  toast.show('Failed to force checkin');
-                } finally {
-                  setCheckInLoading(false);
-                }
-              }}
-              style={{ fontSize: '10px', color: 'var(--text-muted)', textDecoration: 'underline', cursor: 'pointer', fontWeight: 'normal' }}
-            >
-              {checkInLoading ? '...' : (lang === 'en' ? '[Test Check-In ⚡]' : '[تجربة التقييم الأسبوعي ⚡]')}
-            </span>
+    <div style={{ padding: '14px 0' }}>
+      {/* Slim 1-Row Greeting & Quick Location Bar */}
+      <div
+        style={{
+          padding: '12px 18px',
+          marginBottom: '16px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '12px',
+          borderRadius: '16px',
+          background: 'rgba(255, 255, 255, 0.03)',
+          border: '1px solid var(--border-color)',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <h1 style={{ fontSize: '18px', fontWeight: '900', color: 'var(--text-primary)', margin: 0 }}>
+            {lang === 'en'
+              ? `Hey, ${profile?.name?.split(' ')[0] || 'Beast'} 👋`
+              : `أهلاً ${profile?.name?.split(' ')[0] || 'يا بطل'} 👋`}
           </h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginTop: '4px' }}>
-            {lang === 'en' ? 'Fuel your consistency, crush today\'s limit, and activate BEASTMODE.' : 'زد من التزامك، وحطم أرقامك القياسية اليوم، ودع الوحش الذي بداخلك يستيقظ.'}
-          </p>
-          {profile && (profile.fitnessGoal || profile.fitnessLevel) && (
-            <div style={{ marginTop: '10px', fontSize: '12px', color: 'var(--primary)', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '6px' }}>
-              <span>🎯</span>
-              <span>{formatProfileSummary()}</span>
-            </div>
-          )}
+          <span
+            style={{
+              fontSize: '11.5px',
+              fontWeight: 800,
+              padding: '3px 9px',
+              borderRadius: '999px',
+              background: 'rgba(245, 158, 11, 0.14)',
+              border: '1px solid rgba(245, 158, 11, 0.35)',
+              color: '#f59e0b',
+            }}
+          >
+            🔥 {computedSummaryStats.streak} {lang === 'en' ? 'd streak' : 'أيام التزام'}
+          </span>
         </div>
 
-        {/* Workout Location Toggle */}
+        {/* Compact Location Switcher */}
         {profile && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', background: 'rgba(255,255,255,0.02)', padding: '6px 12px', borderRadius: '14px', border: '1px solid var(--border-color)' }}>
-            <span style={{ fontSize: '12px', color: 'var(--text-secondary)', fontWeight: 'bold' }}>
-              📍 {lang === 'en' ? 'Location' : 'الموقع'}:
-            </span>
-            <div style={{ display: 'flex', gap: '4px' }}>
-              <button
-                onClick={() => profile.workoutLocation !== 'GYM' && handleLocationToggle('GYM')}
-                disabled={regenerating}
-                className={profile.workoutLocation === 'GYM' ? 'glow-btn' : 'secondary-btn'}
-                style={{ padding: '6px 12px', fontSize: '11px', borderRadius: '10px' }}
-              >
-                🏋️‍♂️ {lang === 'en' ? 'Gym' : 'النادي'}
-              </button>
-              <button
-                onClick={() => profile.workoutLocation !== 'HOME' && handleLocationToggle('HOME')}
-                disabled={regenerating}
-                className={profile.workoutLocation === 'HOME' ? 'glow-btn' : 'secondary-btn'}
-                style={{ padding: '6px 12px', fontSize: '11px', borderRadius: '10px' }}
-              >
-                🏠 {lang === 'en' ? 'Home' : 'البيت'}
-              </button>
-            </div>
+          <div style={{ display: 'flex', gap: '4px', background: 'rgba(255,255,255,0.03)', padding: '3px', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
+            <button
+              type="button"
+              onClick={() => profile.workoutLocation !== 'GYM' && handleLocationToggle('GYM')}
+              disabled={regenerating}
+              className={profile.workoutLocation === 'GYM' ? 'glow-btn' : 'secondary-btn'}
+              style={{ padding: '5px 10px', fontSize: '11px', borderRadius: '8px', border: 'none' }}
+            >
+              🏋️‍♂️ {lang === 'en' ? 'Gym' : 'النادي'}
+            </button>
+            <button
+              type="button"
+              onClick={() => profile.workoutLocation !== 'HOME' && handleLocationToggle('HOME')}
+              disabled={regenerating}
+              className={profile.workoutLocation === 'HOME' ? 'glow-btn' : 'secondary-btn'}
+              style={{ padding: '5px 10px', fontSize: '11px', borderRadius: '8px', border: 'none' }}
+            >
+              🏠 {lang === 'en' ? 'Home' : 'البيت'}
+            </button>
           </div>
         )}
       </div>
@@ -683,16 +633,428 @@ export const Dashboard: React.FC<DashboardProps> = ({ lang, onNavigate, user }) 
       )}
 
       {!loading && !regenerating && activePlan && (
-        <div className="animated-fade" style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          
-          {/* 1. Weekly Streak Calendar Strip */}
+        <div className="animated-fade" style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+
+          {/* 1. HERO: Today's Workout Card (Zero-Scroll — First Thing You See!) */}
+          {todayWorkout && (() => {
+            const todayDateStr = new Date().toISOString().split('T')[0];
+            const isTodayCompleted = todayCompletedLocally || (stats?.workoutLogs || []).some((l: any) => {
+              const logDate = (l.date || l.createdAt || '').split('T')[0];
+              return logDate === todayDateStr;
+            });
+            const allDays = activePlan?.dayWorkouts || [];
+
+            return (
+            <div
+              className="glass-panel animated-fade"
+              style={{
+                padding: '22px',
+                border: isTodayCompleted ? '1.5px solid #10b981' : '1.5px solid rgba(0, 210, 255, 0.45)',
+                background: isTodayCompleted
+                  ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(6, 10, 22, 0.96))'
+                  : 'linear-gradient(135deg, rgba(0, 210, 255, 0.1), rgba(6, 10, 22, 0.98))',
+                borderRadius: '22px',
+                boxShadow: isTodayCompleted
+                  ? '0 16px 48px rgba(0, 0, 0, 0.65), 0 0 28px rgba(16, 185, 129, 0.18)'
+                  : '0 16px 48px rgba(0, 0, 0, 0.65), 0 0 28px rgba(0, 210, 255, 0.16)',
+                position: 'relative',
+              }}
+            >
+              {/* Quick Day Switcher Pills */}
+              {allDays.length > 1 && (
+                <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '12px', marginBottom: '12px', borderBottom: '1px solid rgba(255,255,255,0.06)', scrollbarWidth: 'none' }}>
+                  {allDays.map((dw: any) => {
+                    const isSelected = dw.dayIndex === selectedDayIndex;
+                    return (
+                      <button
+                        key={dw.dayIndex}
+                        type="button"
+                        onClick={() => {
+                          setSelectedDayIndex(dw.dayIndex);
+                          setShowTodayToolsMenu(false);
+                        }}
+                        style={{
+                          padding: '5px 11px',
+                          borderRadius: '999px',
+                          fontSize: '11.5px',
+                          fontWeight: isSelected ? 800 : 600,
+                          whiteSpace: 'nowrap',
+                          cursor: 'pointer',
+                          border: isSelected ? '1px solid var(--primary)' : '1px solid rgba(255,255,255,0.08)',
+                          background: isSelected ? 'rgba(0, 210, 255, 0.18)' : 'rgba(255,255,255,0.03)',
+                          color: isSelected ? 'var(--primary)' : 'var(--text-secondary)',
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        {dw.isRestDay ? '🧘 ' : ''}{lang === 'en' ? `Day ${dw.dayIndex}` : `اليوم ${dw.dayIndex}`}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Title + Single Clean Primary CTA + Compact ⋮ Tools Menu */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
+                <div style={{ flex: '1 1 220px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' }}>
+                    {isTodayCompleted ? (
+                      <span className="badge" style={{ background: 'linear-gradient(135deg, #10b981, #059669)', color: '#ffffff', fontSize: '11px', fontWeight: '900', padding: '3px 9px', borderRadius: '8px' }}>
+                        {lang === 'en' ? '✅ COMPLETED TODAY 🏆' : '✅ تم إنجاز اليوم 🏆'}
+                      </span>
+                    ) : (
+                      <span className="badge" style={{ background: 'var(--primary)', color: '#050710', fontSize: '11px', fontWeight: '900', padding: '3px 9px', borderRadius: '8px' }}>
+                        {lang === 'en' ? '🔥 TODAY\'S SESSION' : '🔥 تمرين اليوم'}
+                      </span>
+                    )}
+                    <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
+                      ⏱️ {todayWorkout.isRestDay ? (lang === 'en' ? 'Recovery' : 'راحة') : `~${todayWorkout.exercises.length * 8} ${lang === 'en' ? 'min' : 'د'} • ${todayWorkout.exercises.length} ${t.exercises}`}
+                    </span>
+                  </div>
+                  <h2 style={{ fontSize: '22px', fontWeight: '900', margin: 0, color: '#ffffff', letterSpacing: '-0.3px' }}>
+                    {todayWorkout.title}
+                  </h2>
+                  {todayWorkout.focusArea && (
+                    <p style={{ color: 'var(--text-secondary)', fontSize: '12.5px', margin: '4px 0 0 0' }}>
+                      🎯 {todayWorkout.focusArea}
+                    </p>
+                  )}
+                </div>
+
+                {/* Clean Action Area: 1 Primary CTA + 1 Tools Dropdown Button */}
+                {!todayWorkout.isRestDay && (
+                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', position: 'relative' }}>
+                    {sessionState.status === 'active' || sessionState.status === 'resting' || sessionState.status === 'paused' ? (
+                      <button
+                        type="button"
+                        onClick={maximizePlayer}
+                        className="glow-btn shimmer-glow"
+                        style={{
+                          padding: '13px 24px',
+                          fontSize: '15px',
+                          fontWeight: '900',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          background: 'linear-gradient(135deg, #10b981, #059669)',
+                          border: 'none',
+                          boxShadow: '0 0 24px rgba(16, 185, 129, 0.45)',
+                          borderRadius: '14px',
+                        }}
+                      >
+                        <Play size={16} fill="#fff" />
+                        <span>{lang === 'en' ? 'Resume Workout' : 'استئناف التمرين'}</span>
+                      </button>
+                    ) : isTodayCompleted ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowRoutineCardModal(true)}
+                        className="glow-btn"
+                        style={{
+                          padding: '12px 22px',
+                          fontSize: '14px',
+                          fontWeight: '800',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          background: 'linear-gradient(135deg, #10b981, #059669)',
+                          borderRadius: '14px',
+                        }}
+                      >
+                        <CheckCircle2 size={16} />
+                        <span>{lang === 'en' ? 'Share Achievement 📸' : 'مشاركة الإنجاز 📸'}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleStartWorkout}
+                        className="glow-btn shimmer-glow"
+                        style={{
+                          padding: '13px 26px',
+                          fontSize: '15.5px',
+                          fontWeight: '900',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          borderRadius: '14px',
+                          background: 'linear-gradient(135deg, #00d2ff, #0077ff)',
+                          boxShadow: '0 8px 28px rgba(0, 210, 255, 0.4)',
+                        }}
+                      >
+                        <Play size={17} fill="#050710" />
+                        <span>{lang === 'en' ? 'Start Workout' : 'ابدأ تمرين اليوم'}</span>
+                      </button>
+                    )}
+
+                    {/* Compact ⋮ Secondary Tools Button */}
+                    <button
+                      type="button"
+                      onClick={() => setShowTodayToolsMenu((v) => !v)}
+                      aria-label={lang === 'en' ? 'Workout options' : 'خيارات التمرين'}
+                      className="secondary-btn"
+                      style={{
+                        width: '44px',
+                        height: '44px',
+                        padding: 0,
+                        borderRadius: '14px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: showTodayToolsMenu ? 'rgba(0, 210, 255, 0.16)' : 'rgba(255,255,255,0.05)',
+                        borderColor: showTodayToolsMenu ? 'var(--primary)' : 'var(--border-color)',
+                      }}
+                    >
+                      <MoreVertical size={18} />
+                    </button>
+
+                    {showTodayToolsMenu && (
+                      <div
+                        className="glass-panel animated-fade"
+                        style={{
+                          position: 'absolute',
+                          top: '52px',
+                          insetInlineEnd: 0,
+                          minWidth: '210px',
+                          padding: '8px',
+                          borderRadius: '14px',
+                          border: '1px solid var(--border-color)',
+                          background: 'rgba(10, 15, 28, 0.98)',
+                          boxShadow: '0 16px 40px rgba(0, 0, 0, 0.7)',
+                          zIndex: 40,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '4px',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => { setShowDynamicWarmupModal(true); setShowTodayToolsMenu(false); }}
+                          className="secondary-btn"
+                          style={{ width: '100%', justifyContent: 'flex-start', padding: '9px 12px', fontSize: '12.5px', border: 'none', background: 'transparent' }}
+                        >
+                          🤸‍♂️ {lang === 'en' ? '3-Min Warmup' : 'إحماء سريع (3 دقائق)'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setShowBodyMap(!showBodyMap); setShowTodayToolsMenu(false); }}
+                          className="secondary-btn"
+                          style={{ width: '100%', justifyContent: 'flex-start', padding: '9px 12px', fontSize: '12.5px', border: 'none', background: 'transparent' }}
+                        >
+                          🗺️ {lang === 'en' ? 'Muscle Anatomy Map' : 'المجسم العضلي التفاعلي'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setShowRoutineCardModal(true); setShowTodayToolsMenu(false); }}
+                          className="secondary-btn"
+                          style={{ width: '100%', justifyContent: 'flex-start', padding: '9px 12px', fontSize: '12.5px', border: 'none', background: 'transparent' }}
+                        >
+                          📷 {lang === 'en' ? 'Share Routine Card' : 'بطاقة مشاركة التمرين'}
+                        </button>
+                        {sessionState.status === 'active' || sessionState.status === 'resting' || sessionState.status === 'paused' ? (
+                          <button
+                            type="button"
+                            onClick={() => { finishWorkoutSession(); setShowTodayToolsMenu(false); }}
+                            className="secondary-btn"
+                            style={{ width: '100%', justifyContent: 'flex-start', padding: '9px 12px', fontSize: '12.5px', border: 'none', background: 'transparent', color: '#10b981' }}
+                          >
+                            🏆 {lang === 'en' ? 'Finish & Log Now' : 'إنهاء وحفظ الجلسة'}
+                          </button>
+                        ) : isTodayCompleted ? (
+                          <button
+                            type="button"
+                            onClick={() => { handleStartWorkout(); setShowTodayToolsMenu(false); }}
+                            className="secondary-btn"
+                            style={{ width: '100%', justifyContent: 'flex-start', padding: '9px 12px', fontSize: '12.5px', border: 'none', background: 'transparent' }}
+                          >
+                            <RefreshCw size={13} /> {lang === 'en' ? 'Replay Session' : 'إعادة التمرين'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => { handleQuickCompleteDay(); setShowTodayToolsMenu(false); }}
+                            className="secondary-btn"
+                            style={{ width: '100%', justifyContent: 'flex-start', padding: '9px 12px', fontSize: '12.5px', border: 'none', background: 'transparent', color: '#10b981' }}
+                          >
+                            ✅ {lang === 'en' ? 'Mark Day Complete' : 'إتمام اليوم سريعاً'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Collapsible Interactive 3D Anatomy Map */}
+              {showBodyMap && (
+                <div className="animated-fade" style={{ marginTop: '16px' }}>
+                  <InteractiveBodyMap
+                    lang={lang}
+                    selectedMuscle={selectedBodyMuscle}
+                    onSelectMuscle={(m) => setSelectedBodyMuscle(m)}
+                  />
+                </div>
+              )}
+
+              {todayWorkout.isRestDay ? (
+                <div style={{ textAlign: 'center', padding: '20px 10px 6px', display: 'flex', flexDirection: 'column', gap: '6px', alignItems: 'center' }}>
+                  <span style={{ fontSize: '36px' }}>🧘‍♂️</span>
+                  <h4 style={{ fontWeight: 'bold', margin: 0 }}>{t.restDayTitle}</h4>
+                  <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', maxWidth: '400px', lineHeight: '1.5', margin: 0 }}>{t.restDayDesc}</p>
+                </div>
+              ) : (
+                <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(255,255,255,0.06)' }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowTodayExercisePreview((v) => !v)}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      color: 'var(--text-secondary)',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '2px 0',
+                    }}
+                  >
+                    <span>
+                      {showTodayExercisePreview
+                        ? lang === 'en'
+                          ? `Hide exercises (${todayWorkout.exercises.length})`
+                          : `إخفاء قائمة التمارين (${todayWorkout.exercises.length})`
+                        : lang === 'en'
+                        ? `Preview ${todayWorkout.exercises.length} exercises`
+                        : `عرض تمارين اليوم (${todayWorkout.exercises.length} تمارين)`}
+                    </span>
+                    {showTodayExercisePreview ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                  </button>
+
+                  {showTodayExercisePreview && (
+                    <div className="animated-fade" style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
+                      {todayWorkout.exercises.map((ex: any) => {
+                        let cleanEnName = ex.name_en || ex.name || '';
+                        const match = (ex.name || '').match(/\(([^)]+)\)/);
+                        if (match && /[a-zA-Z]/.test(match[1])) {
+                          cleanEnName = match[1].trim();
+                        }
+
+                        return (
+                          <div
+                            key={ex.id}
+                            onClick={() => setWikiExercise({
+                              ...ex,
+                              name_en: cleanEnName,
+                              name_ar: ex.name_ar || ex.name,
+                              muscle_en: ex.muscle_en || ex.targetMuscle || 'Chest',
+                              instructions_ar: ex.exerciseTips || ex.instructions_ar || '',
+                              image_url: ex.imageUrl || ex.gif_url || null,
+                            })}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              padding: '10px 14px',
+                              background: isTodayCompleted ? 'rgba(16, 185, 129, 0.06)' : 'rgba(255,255,255,0.03)',
+                              border: isTodayCompleted ? '1px solid rgba(16, 185, 129, 0.25)' : '1px solid var(--border-color)',
+                              borderRadius: '12px',
+                              fontSize: '13px',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                              <span style={{ color: isTodayCompleted ? '#10b981' : 'var(--primary)', fontSize: '15px' }}>
+                                {isTodayCompleted ? '✅' : '⚡'}
+                              </span>
+                              <span style={{ fontWeight: '700', color: isTodayCompleted ? '#10b981' : 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {ex.name}
+                              </span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                              <span className="badge" style={{ color: 'var(--primary)', background: 'rgba(0, 210, 255, 0.08)', border: '1px solid rgba(0, 210, 255, 0.2)', fontSize: '11.5px', fontWeight: 'bold', padding: '3px 8px', borderRadius: '8px' }}>
+                                {ex.sets} × {ex.reps}
+                              </span>
+                              <Info size={14} style={{ color: 'var(--text-muted)' }} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+            );
+          })()}
+
+          {/* Weekly Check-In Card / Coach Feedback Card (Shown only when relevant) */}
+          {(() => {
+            if (latestCheckIn && !latestCheckIn.applied) {
+              return (
+                <div className="glass-panel animated-fade" style={{ padding: '20px', borderInlineStart: '5px solid var(--primary)', background: 'rgba(0, 210, 255, 0.03)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
+                    <span style={{ fontSize: '22px' }}>🤖</span>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 'bold', color: 'var(--primary)' }}>
+                        {lang === 'en' ? 'Coach AI Weekly Feedback' : 'نصيحة مدرب الذكاء الاصطناعي الأسبوعية'}
+                      </h4>
+                      <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+                        {new Date(latestCheckIn.date).toLocaleDateString()}
+                      </span>
+                    </div>
+                  </div>
+                  <p style={{ fontSize: '13px', lineHeight: '1.6', color: 'var(--text-secondary)', fontStyle: 'italic', marginBottom: '12px' }}>
+                    "{latestCheckIn.aiRecommendation?.trim() || (lang === 'en' 
+                      ? 'Welcome Champion! Start logging your daily workout sessions so Coach AI can analyze your performance and deliver customized weekly advice 🦍🔥' 
+                      : 'أهلاً بك يا بطل! ابدأ بتسجيل تمارينك اليومية ليقوم المدرب الذكي بتحليل أدائك وتقديم نصائح أسبوعية مخصصة 🦍🔥')}"
+                  </p>
+                  <button
+                    onClick={handleApplySuggestions}
+                    disabled={submittingCheckIn}
+                    className="glow-btn"
+                    style={{ padding: '8px 16px', fontSize: '12.5px' }}
+                  >
+                    {submittingCheckIn ? (lang === 'en' ? 'Applying...' : 'جاري التطبيق...') : (lang === 'en' ? 'Apply Suggestions ⚡' : 'تطبيق التعديلات المقترحة ⚡')}
+                  </button>
+                </div>
+              );
+            }
+
+            if (checkInDue) {
+              return (
+                <div className="glass-panel animated-fade" style={{ padding: '18px', border: '1px solid var(--primary)', background: 'var(--primary-glow)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                    <div>
+                      <span className="badge" style={{ background: 'var(--primary)', color: '#050710', fontWeight: 'bold' }}>
+                        📅 {lang === 'en' ? 'Weekly AI Check-In' : 'التقييم الأسبوعي بالذكاء الاصطناعي'}
+                      </span>
+                      <h3 style={{ fontSize: '16px', fontWeight: '900', marginTop: '6px', marginBottom: 0 }}>
+                        {lang === 'en' ? 'How was your fitness progress this week?' : 'كيف كان تقدمك الرياضي هذا الأسبوع؟'}
+                      </h3>
+                    </div>
+                    <button
+                      onClick={() => setShowCheckInModal(true)}
+                      className="glow-btn"
+                      style={{ padding: '9px 18px', fontSize: '13px' }}
+                    >
+                      {lang === 'en' ? 'Check In Now ⚡' : 'ابدأ التقييم الآن ⚡'}
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            return null;
+          })()}
+
+          {/* 2. Weekly Streak Strip */}
           <WeeklyStreakBar
             lang={lang}
             workoutLogs={stats?.workoutLogs || []}
             streakCount={stats?.currentStreak || 0}
           />
 
-          {/* 2. Trio Metric Cards Grid */}
+          {/* 3. Trio Metric Cards Grid */}
           <div className="trio-metric-grid">
             <div className="trio-metric-card">
               <div style={{ padding: '8px', borderRadius: '12px', background: 'rgba(245, 158, 11, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -737,357 +1099,11 @@ export const Dashboard: React.FC<DashboardProps> = ({ lang, onNavigate, user }) 
             </div>
           </div>
 
-          {/* 3. Live Daily Hydration Widget */}
+          {/* 4. Live Daily Hydration Widget */}
           <LiveHydrationWidget
             lang={lang}
             onOpenFullModal={() => setShowRecoveryModal(true)}
           />
-
-          {/* Weekly Check-In Card / Coach Feedback Card */}
-          {(() => {
-            if (latestCheckIn && !latestCheckIn.applied) {
-              return (
-                <div className="glass-panel animated-fade" style={{ padding: '24px', borderInlineStart: '5px solid var(--primary)', background: 'rgba(0, 210, 255, 0.03)' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
-                    <span style={{ fontSize: '24px' }}>🤖</span>
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 'bold', color: 'var(--primary)' }}>
-                        {lang === 'en' ? 'Coach AI Weekly Feedback' : 'نصيحة مدرب الذكاء الاصطناعي الأسبوعية'}
-                      </h4>
-                      <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
-                        {new Date(latestCheckIn.date).toLocaleDateString()}
-                      </span>
-                    </div>
-                  </div>
-                  <p style={{ fontSize: '13.5px', lineHeight: '1.6', color: 'var(--text-secondary)', fontStyle: 'italic', marginBottom: '15px' }}>
-                    "{latestCheckIn.aiRecommendation?.trim() || (lang === 'en' 
-                      ? 'Welcome Champion! Start logging your daily workout sessions so Coach AI can analyze your performance and deliver customized weekly advice to level up your strength 🦍🔥' 
-                      : 'أهلاً بك يا بطل! ابدأ بتسجيل تمارينك اليومية ليقوم المدرب الذكي بتحليل أدائك وتقديم خطة ونصائح أسبوعية مخصصة لتطوير مستواك 🦍🔥')}"
-                  </p>
-                  <button
-                    onClick={handleApplySuggestions}
-                    disabled={submittingCheckIn}
-                    className="glow-btn"
-                    style={{ padding: '8px 16px', fontSize: '12.5px' }}
-                  >
-                    {submittingCheckIn ? (lang === 'en' ? 'Applying...' : 'جاري التطبيق...') : (lang === 'en' ? 'Apply Suggestions ⚡' : 'تطبيق التعديلات المقترحة ⚡')}
-                  </button>
-                </div>
-              );
-            }
-
-            if (checkInDue) {
-              return (
-                <div className="glass-panel animated-fade" style={{ padding: '20px', border: '1px solid var(--primary)', background: 'var(--primary-glow)', position: 'relative', overflow: 'hidden' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '15px' }}>
-                    <div>
-                      <span className="badge" style={{ background: 'var(--primary)', color: '#050710', fontWeight: 'bold' }}>
-                        📅 {lang === 'en' ? 'Weekly AI Check-In' : 'التقييم الأسبوعي بالذكاء الاصطناعي'}
-                      </span>
-                      <h3 style={{ fontSize: '17px', fontWeight: '900', marginTop: '8px' }}>
-                        {lang === 'en' ? 'How was your fitness progress this week?' : 'كيف كان تقدمك الرياضي هذا الأسبوع؟'}
-                      </h3>
-                      <p style={{ color: 'var(--text-secondary)', fontSize: '12.5px', marginTop: '4px', maxWidth: '600px', lineHeight: '1.5' }}>
-                        {lang === 'en' ? 'Your coach wants to review your workouts, pain notes, and consistency to customize your plan for the upcoming week!' : 'يرغب مدرب الذكاء الاصطناعي في مراجعة أدائك وتحديث خطتك التدريبية لتناسب مدى راحتك وتطور قوتك!'}
-                      </p>
-                    </div>
-                    <button
-                      onClick={() => setShowCheckInModal(true)}
-                      className="glow-btn"
-                      style={{ padding: '10px 22px', fontSize: '13.5px' }}
-                    >
-                      {lang === 'en' ? 'Check In Now ⚡' : 'ابدأ التقييم الآن ⚡'}
-                    </button>
-                  </div>
-                </div>
-              );
-            }
-
-            return null;
-          })()}
-
-          {/* Today's Workout Routine Card (Hero Section matching Mockup 1) */}
-          {todayWorkout && (() => {
-            const todayDateStr = new Date().toISOString().split('T')[0];
-            const isTodayCompleted = todayCompletedLocally || (stats?.workoutLogs || []).some((l: any) => {
-              const logDate = (l.date || l.createdAt || '').split('T')[0];
-              return logDate === todayDateStr;
-            });
-
-            return (
-            <div
-              className="glass-panel animated-fade"
-              style={{
-                padding: '26px',
-                border: isTodayCompleted ? '1.5px solid #10b981' : '1.5px solid rgba(0, 210, 255, 0.4)',
-                background: isTodayCompleted
-                  ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.12), rgba(6, 10, 22, 0.96))'
-                  : 'linear-gradient(135deg, rgba(0, 210, 255, 0.08), rgba(6, 10, 22, 0.98))',
-                borderRadius: '20px',
-                boxShadow: isTodayCompleted
-                  ? '0 20px 60px rgba(0, 0, 0, 0.8), 0 0 35px rgba(16, 185, 129, 0.2)'
-                  : '0 20px 60px rgba(0, 0, 0, 0.8), 0 0 35px rgba(0, 210, 255, 0.18)',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '15px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px', marginBottom: '20px' }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                    {isTodayCompleted ? (
-                      <span className="badge" style={{ background: 'linear-gradient(135deg, #10b981, #059669)', color: '#ffffff', fontSize: '11px', fontWeight: '900', padding: '4px 10px', borderRadius: '8px', boxShadow: '0 0 12px rgba(16, 185, 129, 0.5)' }}>
-                        {lang === 'en' ? '✅ COMPLETED TODAY! 🏆' : '✅ تم إنجاز تمرين اليوم بنجاح! 🏆'}
-                      </span>
-                    ) : (
-                      <span className="badge" style={{ background: 'var(--primary)', color: '#050710', fontSize: '11px', fontWeight: '900', padding: '3px 9px', borderRadius: '8px' }}>
-                        {lang === 'en' ? '🔥 TODAY\'S WORKOUT' : '🔥 تمرين اليوم'}
-                      </span>
-                    )}
-                    <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-                      ⏱️ {todayWorkout.isRestDay ? (lang === 'en' ? 'Recovery' : 'استشفاء') : `~${todayWorkout.exercises.length * 9} ${lang === 'en' ? 'mins' : 'دقيقة تقريبياً'}`}
-                    </span>
-                  </div>
-                  <h2 style={{ fontSize: '24px', fontWeight: '900', margin: '4px 0 0 0', color: '#ffffff', letterSpacing: '-0.3px' }}>
-                    {todayWorkout.title}
-                  </h2>
-                  <p style={{ color: 'var(--text-secondary)', fontSize: '13px', margin: '4px 0 0 0' }}>
-                    🎯 {todayWorkout.focusArea} • {todayWorkout.isRestDay ? (lang === 'en' ? 'Rest & Recharge' : 'يوم راحة وتغذية') : `${todayWorkout.exercises.length} ${t.exercises}`}
-                  </p>
-                </div>
-
-                <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  {!todayWorkout.isRestDay && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setShowDynamicWarmupModal(true)}
-                        className="secondary-btn"
-                        style={{ padding: '9px 14px', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '6px', borderColor: '#f59e0b', color: '#f59e0b', borderRadius: '10px' }}
-                      >
-                        <span>🤸‍♂️ {lang === 'en' ? 'Warmup (3m)' : 'إحماء (3د) 🔥'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowRoutineCardModal(true)}
-                        className="secondary-btn"
-                        style={{ padding: '9px 14px', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '6px', borderColor: 'var(--primary)', color: 'var(--primary)', borderRadius: '10px' }}
-                      >
-                        <span>📷 {lang === 'en' ? 'Share Card' : 'بطاقة التمرين 📷'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setShowBodyMap(!showBodyMap)}
-                        className={showBodyMap ? 'glow-btn' : 'secondary-btn'}
-                        style={{ padding: '9px 14px', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '10px' }}
-                      >
-                        <span>🗺️ {lang === 'en' ? 'Anatomy' : 'المجسم العضلي 🗺️'}</span>
-                      </button>
-                    </>
-                  )}
-
-                  {!todayWorkout.isRestDay && (
-                    sessionState.status === 'active' || sessionState.status === 'resting' || sessionState.status === 'paused' ? (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-                        <button
-                          onClick={maximizePlayer}
-                          className="glow-btn"
-                          style={{
-                            padding: '12px 22px',
-                            fontSize: '14.5px',
-                            fontWeight: '800',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            background: 'linear-gradient(135deg, #10b981, #059669)',
-                            border: 'none',
-                            boxShadow: '0 0 25px rgba(16, 185, 129, 0.5)',
-                            borderRadius: '12px',
-                          }}
-                        >
-                          <Dumbbell size={18} />
-                          <span>{lang === 'en' ? 'Resume Workout ⛶' : 'استئناف التمرين ⛶'}</span>
-                        </button>
-                        <button
-                          onClick={() => finishWorkoutSession()}
-                          className="secondary-btn"
-                          style={{
-                            padding: '12px 18px',
-                            fontSize: '13px',
-                            fontWeight: 'bold',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            borderColor: '#10b981',
-                            color: '#10b981',
-                            borderRadius: '12px',
-                          }}
-                        >
-                          <span>🏆 {lang === 'en' ? 'Finish & Log Now' : 'إنهاء وحفظ الإنجاز 🏆'}</span>
-                        </button>
-                      </div>
-                    ) : isTodayCompleted ? (
-                      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                        <button
-                          onClick={() => setShowRoutineCardModal(true)}
-                          className="glow-btn"
-                          style={{
-                            padding: '11px 20px',
-                            fontSize: '14px',
-                            fontWeight: '800',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            background: 'linear-gradient(135deg, #10b981, #059669)',
-                            borderRadius: '12px',
-                          }}
-                        >
-                          <CheckCircle2 size={16} />
-                          <span>{lang === 'en' ? 'Share Story Card 📸' : 'مشاركة الإنجاز 📸'}</span>
-                        </button>
-                        <button
-                          onClick={handleStartWorkout}
-                          className="secondary-btn"
-                          style={{
-                            padding: '11px 16px',
-                            fontSize: '12.5px',
-                            fontWeight: 'bold',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            borderRadius: '12px',
-                          }}
-                        >
-                          <RefreshCw size={14} />
-                          <span>{lang === 'en' ? 'Replay' : 'إعادة'}</span>
-                        </button>
-                      </div>
-                    ) : (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
-                        <button
-                          onClick={handleStartWorkout}
-                          className="glow-btn shimmer-glow"
-                          style={{
-                            padding: '12px 24px',
-                            fontSize: '15px',
-                            fontWeight: '900',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            borderRadius: '14px',
-                            background: 'linear-gradient(135deg, #00d2ff, #0077ff)',
-                            boxShadow: '0 0 30px rgba(0, 210, 255, 0.45)',
-                          }}
-                        >
-                          <Dumbbell size={18} />
-                          <span>{lang === 'en' ? 'START WORKOUT 🚀' : 'بدء تمرين اليوم الآن 🚀'}</span>
-                        </button>
-                        <button
-                          onClick={handleQuickCompleteDay}
-                          className="secondary-btn"
-                          style={{
-                            padding: '12px 18px',
-                            fontSize: '13px',
-                            fontWeight: 'bold',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            borderColor: 'rgba(16, 185, 129, 0.4)',
-                            color: '#10b981',
-                            background: 'rgba(16, 185, 129, 0.08)',
-                            borderRadius: '14px',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <span>🏆 {lang === 'en' ? 'Quick Complete Day' : 'إتمام اليوم وتحديث المجموع 🏆'}</span>
-                        </button>
-                      </div>
-                    )
-                  )}
-                </div>
-              </div>
-
-              {/* Collapsible Interactive 3D Anatomy Map */}
-              {showBodyMap && (
-                <div className="animated-fade" style={{ marginBottom: '20px' }}>
-                  <InteractiveBodyMap
-                    lang={lang}
-                    selectedMuscle={selectedBodyMuscle}
-                    onSelectMuscle={(m) => setSelectedBodyMuscle(m)}
-                  />
-                </div>
-              )}
-
-              {todayWorkout.isRestDay ? (
-                <div style={{ textAlign: 'center', padding: '30px 10px', display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'center' }}>
-                  <span style={{ fontSize: '48px' }}>🧘‍♂️</span>
-                  <h4 style={{ fontWeight: 'bold' }}>{t.restDayTitle}</h4>
-                  <p style={{ fontSize: '13px', color: 'var(--text-secondary)', maxWidth: '400px', lineHeight: '1.6' }}>{t.restDayDesc}</p>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {todayWorkout.exercises.map((ex: any) => {
-                    let cleanEnName = ex.name_en || ex.name || '';
-                    const match = (ex.name || '').match(/\(([^)]+)\)/);
-                    if (match && /[a-zA-Z]/.test(match[1])) {
-                      cleanEnName = match[1].trim();
-                    }
-
-                    return (
-                      <div
-                        key={ex.id}
-                        onClick={() => setWikiExercise({
-                          ...ex,
-                          name_en: cleanEnName,
-                          name_ar: ex.name_ar || ex.name,
-                          muscle_en: ex.muscle_en || ex.targetMuscle || 'Chest',
-                          instructions_ar: ex.exerciseTips || ex.instructions_ar || '',
-                          image_url: ex.imageUrl || ex.gif_url || null,
-                        })}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          padding: '12px 18px',
-                          background: isTodayCompleted ? 'rgba(16, 185, 129, 0.06)' : 'rgba(255,255,255,0.03)',
-                          border: isTodayCompleted ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid var(--border-color)',
-                          borderRadius: '12px',
-                          fontSize: '13.5px',
-                          cursor: 'pointer',
-                          transition: 'all 0.2s ease',
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                          <span style={{ color: isTodayCompleted ? '#10b981' : 'var(--primary)', fontSize: '18px' }}>
-                            {isTodayCompleted ? '✅' : '⚡'}
-                          </span>
-                          <div>
-                            <span style={{ fontWeight: '800', color: isTodayCompleted ? '#10b981' : 'var(--text-primary)' }}>
-                              {ex.name}
-                            </span>
-                            <span style={{ fontSize: '11px', color: 'var(--text-secondary)', marginInlineStart: '8px' }}>
-                              ({ex.targetMuscle || 'عضلة رئيسية'})
-                            </span>
-                          </div>
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          {isTodayCompleted && (
-                            <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#10b981', background: 'rgba(16, 185, 129, 0.15)', padding: '2px 8px', borderRadius: '6px' }}>
-                              {lang === 'en' ? 'DONE ✓' : 'مكتمل ✓'}
-                            </span>
-                          )}
-                          <span className="badge" style={{ color: 'var(--primary)', background: 'rgba(0, 210, 255, 0.08)', border: '1px solid rgba(0, 210, 255, 0.2)', fontSize: '12px', fontWeight: 'bold', padding: '4px 10px', borderRadius: '8px' }}>
-                            {ex.sets} {t.sets} × {ex.reps}
-                          </span>
-                          <Info size={16} style={{ color: 'var(--text-muted)' }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-            );
-          })()}
 
           {/* Top Widgets Row: Streak, Workouts, Minutes, Exercises */}
           <div className="grid-responsive-4col">

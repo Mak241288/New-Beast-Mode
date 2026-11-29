@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { Dumbbell } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Dumbbell, Check, Plus, SlidersHorizontal, Search, X } from 'lucide-react';
 import { ExerciseImage } from '../ExerciseImage';
 import type { AppLang } from '../../types/domain';
 
@@ -43,31 +43,78 @@ interface ExercisePickerModalProps {
   setPickerQuery: (q: string) => void;
   libraryExercises: PickerExerciseOption[];
   onSelectExercise: (selected: SelectedPickerExercise) => void;
+  onSelectMultipleExercises?: (selectedList: SelectedPickerExercise[]) => void;
   onClose: () => void;
 }
 
 const MUSCLE_TABS = (lang: AppLang) => [
-  { key: 'ALL', label: lang === 'en' ? '🌐 All' : '🌐 جميع العضلات' },
-  { key: 'Chest', label: lang === 'en' ? '🏋️ Chest' : '🏋️ الصدر' },
-  { key: 'Back', label: lang === 'en' ? '🦍 Back' : '🦍 الظهر' },
-  { key: 'Shoulders', label: lang === 'en' ? '🦾 Shoulders' : '🦾 الأكتاف' },
-  { key: 'Quadriceps', label: lang === 'en' ? '🦵 Quads' : '🦵 الأرجل' },
-  { key: 'Hamstrings', label: lang === 'en' ? '🦵 Hamstrings' : '🦵 الفخذ الخلفي' },
-  { key: 'Biceps', label: lang === 'en' ? '💪 Biceps' : '💪 البايسبس' },
-  { key: 'Triceps', label: lang === 'en' ? '⚡ Triceps' : '⚡ الترايسبس' },
-  { key: 'Abs', label: lang === 'en' ? '🔥 Abs & Core' : '🔥 عضلات البطن' },
-  { key: 'Calves', label: lang === 'en' ? '🦶 Calves' : '🦶 السمانة' },
-  { key: 'Cardio', label: lang === 'en' ? '⏱️ Cardio' : '⏱️ كارديو' },
+  { key: 'ALL', label: lang === 'en' ? 'All' : 'الكل' },
+  { key: 'Chest', label: lang === 'en' ? 'Chest' : 'الصدر' },
+  { key: 'Back', label: lang === 'en' ? 'Back' : 'الظهر' },
+  { key: 'Shoulders', label: lang === 'en' ? 'Shoulders' : 'الأكتاف' },
+  { key: 'Quadriceps', label: lang === 'en' ? 'Legs' : 'الأرجل' },
+  { key: 'Hamstrings', label: lang === 'en' ? 'Hamstrings' : 'الفخذ الخلفي' },
+  { key: 'Biceps', label: lang === 'en' ? 'Biceps' : 'البايسبس' },
+  { key: 'Triceps', label: lang === 'en' ? 'Triceps' : 'الترايسبس' },
+  { key: 'Abs', label: lang === 'en' ? 'Abs' : 'البطن' },
+  { key: 'Calves', label: lang === 'en' ? 'Calves' : 'السمانة' },
+  { key: 'Cardio', label: lang === 'en' ? 'Cardio' : 'كارديو' },
 ];
 
-const EQUIPMENT_PILLS = [
-  { key: 'ALL', label: 'الكل' },
-  { key: 'Dumbbells', label: 'دمبلز' },
-  { key: 'Barbell', label: 'بار' },
-  { key: 'Cable', label: 'كيبل' },
-  { key: 'Machine', label: 'أجهزة' },
-  { key: 'Bodyweight', label: 'وزن الجسم' },
+const EQUIPMENT_PILLS = (lang: AppLang) => [
+  { key: 'ALL', label: lang === 'en' ? 'All' : 'الكل' },
+  { key: 'Dumbbells', label: lang === 'en' ? 'Dumbbells' : 'دمبلز' },
+  { key: 'Barbell', label: lang === 'en' ? 'Barbell' : 'بار' },
+  { key: 'Cable', label: lang === 'en' ? 'Cable' : 'كيبل' },
+  { key: 'Machine', label: lang === 'en' ? 'Machine' : 'أجهزة' },
+  { key: 'Bodyweight', label: lang === 'en' ? 'Bodyweight' : 'وزن الجسم' },
 ];
+
+const POPULAR_STAPLES = [
+  'bench press',
+  'incline dumbbell press',
+  'barbell squat',
+  'deadlift',
+  'lat pulldown',
+  'shoulder press',
+  'lateral raise',
+  'bicep curl',
+  'triceps pushdown',
+  'leg press',
+];
+
+const RECENT_PICKER_KEY = 'bm_recent_picked_exercises';
+
+function saveRecentPickedNames(names: string[]) {
+  try {
+    const prev: string[] = JSON.parse(localStorage.getItem(RECENT_PICKER_KEY) || '[]');
+    const merged = Array.from(new Set([...names, ...prev])).slice(0, 8);
+    localStorage.setItem(RECENT_PICKER_KEY, JSON.stringify(merged));
+  } catch {
+    // Ignore storage error
+  }
+}
+
+function getRecentPickedNames(): string[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(RECENT_PICKER_KEY) || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function getVerifiedPriorityScore(ex: PickerExerciseOption): number {
+  const nameEn = (ex.name_en || ex.name || '').toLowerCase();
+  const img = ex.image_url || ex.gif_url || '';
+  let score = 0;
+  if (img && !img.includes('unsplash.com')) score += 2;
+  // Exact folder match (e.g. Bench_Press matches "bench press") scores higher than loose fallback
+  const folder = img.split('/exercises/')[1]?.split('/')[0]?.replace(/_/g, ' ').toLowerCase() || '';
+  if (folder && (nameEn.includes(folder) || folder.includes(nameEn))) score += 3;
+  if (POPULAR_STAPLES.some((s) => nameEn.includes(s))) score += 4;
+  return score;
+}
 
 export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
   lang,
@@ -80,8 +127,32 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
   setPickerQuery,
   libraryExercises,
   onSelectExercise,
+  onSelectMultipleExercises,
   onClose,
 }) => {
+  const isAr = lang === 'ar';
+  const [showEquipmentFilter, setShowEquipmentFilter] = useState(pickerEquipment !== 'ALL');
+  const [selectedItems, setSelectedItems] = useState<Record<string, SelectedPickerExercise>>({});
+
+  const recentNames = useMemo(() => getRecentPickedNames(), []);
+
+  const toSelectedPayload = (item: PickerExerciseOption, offset = 0): SelectedPickerExercise => {
+    const nameAr = item.name_ar || item.name_en || item.name || 'تمرين';
+    const nameEn = item.name_en || item.name || 'Exercise';
+    const img = item.image_url || item.gif_url || '';
+    return {
+      id: Date.now() + offset,
+      name: lang === 'en' ? nameEn : nameAr,
+      targetMuscle: item.muscle_en || item.targetMuscle || 'Chest',
+      weight: item.equipment_en || item.equipment || 'Dumbbells',
+      imageUrl: img,
+      sets: 3,
+      reps: '10-12',
+      restSeconds: 60,
+      exerciseTips: item.instructions_ar || item.instructions_en || '',
+    };
+  };
+
   const filteredList = useMemo(() => {
     const q = pickerQuery
       .toLowerCase()
@@ -122,8 +193,44 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
       });
     }
 
-    return list.slice(0, 40);
+    // Sort verified-media & popular gym staples first so the cleanest exercises always appear on top
+    return [...list]
+      .sort((a, b) => getVerifiedPriorityScore(b) - getVerifiedPriorityScore(a))
+      .slice(0, 45);
   }, [libraryExercises, pickerMuscle, pickerEquipment, pickerQuery]);
+
+  const selectedCount = Object.keys(selectedItems).length;
+
+  const handleRowClick = (item: PickerExerciseOption, key: string) => {
+    const payload = toSelectedPayload(item, Object.keys(selectedItems).length);
+    if (isReplaceMode || !onSelectMultipleExercises) {
+      saveRecentPickedNames([payload.name]);
+      onSelectExercise(payload);
+      return;
+    }
+
+    setSelectedItems((prev) => {
+      const next = { ...prev };
+      if (next[key]) {
+        delete next[key];
+      } else {
+        next[key] = payload;
+      }
+      return next;
+    });
+  };
+
+  const handleConfirmBatch = () => {
+    const list = Object.values(selectedItems);
+    if (list.length === 0) return;
+    saveRecentPickedNames(list.map((i) => i.name));
+    if (onSelectMultipleExercises) {
+      onSelectMultipleExercises(list);
+    } else {
+      list.forEach((ex) => onSelectExercise(ex));
+    }
+    setSelectedItems({});
+  };
 
   return (
     <div
@@ -133,13 +240,13 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
         left: 0,
         right: 0,
         bottom: 0,
-        background: 'rgba(5, 7, 16, 0.85)',
-        backdropFilter: 'blur(8px)',
+        background: 'rgba(5, 7, 16, 0.86)',
+        backdropFilter: 'blur(10px)',
         zIndex: 1400,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        padding: '16px',
+        padding: '12px',
       }}
       onClick={onClose}
     >
@@ -147,43 +254,94 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
         className="glass-card plan-architect-modal"
         style={{
           width: '100%',
-          maxWidth: '860px',
+          maxWidth: '720px',
           maxHeight: '90vh',
-          overflowY: 'auto',
-          borderRadius: '24px',
-          padding: '22px',
+          borderRadius: '22px',
+          padding: '18px',
           border: '1px solid var(--border-color)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '16px',
+          gap: '12px',
           boxShadow: 'var(--glass-shadow)',
+          overflow: 'hidden',
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
+        {/* Slim Header */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div style={{ width: '38px', height: '38px', borderRadius: '10px', background: 'rgba(0, 210, 255, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary)' }}>
-              <Dumbbell size={20} />
+            <div style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'rgba(0, 210, 255, 0.14)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary)' }}>
+              <Dumbbell size={18} />
             </div>
             <div>
-              <h3 style={{ fontSize: '17px', fontWeight: '900', margin: 0, color: 'var(--text-primary)' }}>
-                {lang === 'en' ? 'Visual Exercise Picker (+4,100 Exercises)' : 'المكتبة التفاعلية لاختيار التمارين المصورة (+4,100 تمرين) 🏋️'}
+              <h3 style={{ fontSize: '15.5px', fontWeight: '900', margin: 0, color: 'var(--text-primary)' }}>
+                {isReplaceMode
+                  ? isAr
+                    ? 'اختر التمرين البديل'
+                    : 'Choose Replacement Exercise'
+                  : isAr
+                  ? 'إضافة تمارين لليوم (تحديد متعدد)'
+                  : 'Add Exercises (Multi-Select)'}
               </h3>
-              <p style={{ fontSize: '12px', color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
-                {lang === 'en' ? 'Filter by muscle or equipment, search in real-time, and add to your day with 1-click.' : 'فلترة حسب العضلة أو الأداة، بحث فوري فائق السرعة، وإضافة للجدول بنقرة واحدة.'}
+              <p style={{ fontSize: '11px', color: 'var(--text-secondary)', margin: 0 }}>
+                {isReplaceMode
+                  ? isAr
+                    ? 'انقر على التمرين للاستبدال الفوري'
+                    : 'Tap any exercise to swap instantly'
+                  : isAr
+                  ? 'حدد عدة تمارين ثم اضغط إضافة مرة واحدة ⚡'
+                  : 'Tap multiple exercises, then add all at once ⚡'}
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close"
             className="secondary-btn"
-            style={{ width: '34px', height: '34px', borderRadius: '50%', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            style={{ width: '32px', height: '32px', borderRadius: '50%', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
           >
-            ✕
+            <X size={15} />
           </button>
         </div>
 
-        <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '4px', scrollbarWidth: 'thin' }}>
+        {/* Search + Collapsible Equipment Filter Toggle */}
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <div style={{ flex: 1, position: 'relative' }}>
+            <Search size={15} style={{ position: 'absolute', top: '50%', insetInlineStart: '12px', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+            <input
+              type="text"
+              placeholder={isAr ? 'ابحث باسم التمرين أو العضلة...' : 'Search exercise or muscle...'}
+              value={pickerQuery}
+              onChange={(e) => setPickerQuery(e.target.value)}
+              className="input-field"
+              style={{ padding: '10px 14px', paddingInlineStart: '36px', fontSize: '13px', borderRadius: '12px', width: '100%' }}
+              autoFocus
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowEquipmentFilter((v) => !v)}
+            className="secondary-btn"
+            style={{
+              padding: '10px 12px',
+              borderRadius: '12px',
+              fontSize: '12px',
+              fontWeight: 700,
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '5px',
+              borderColor: showEquipmentFilter || pickerEquipment !== 'ALL' ? 'var(--primary)' : 'var(--border-color)',
+              color: showEquipmentFilter || pickerEquipment !== 'ALL' ? 'var(--primary)' : 'var(--text-secondary)',
+            }}
+          >
+            <SlidersHorizontal size={14} />
+            <span>{isAr ? 'الأداة' : 'Gear'}</span>
+          </button>
+        </div>
+
+        {/* Horizontal Muscle Filter Chips */}
+        <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '2px', scrollbarWidth: 'none' }}>
           {MUSCLE_TABS(lang).map((tab) => {
             const isActive = pickerMuscle === tab.key;
             return (
@@ -192,16 +350,15 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
                 type="button"
                 onClick={() => setPickerMuscle(tab.key)}
                 style={{
-                  padding: '7px 14px',
-                  borderRadius: '12px',
-                  fontSize: '12px',
-                  fontWeight: '800',
+                  padding: '6px 12px',
+                  borderRadius: '999px',
+                  fontSize: '11.5px',
+                  fontWeight: isActive ? 800 : 600,
                   cursor: 'pointer',
-                  border: isActive ? '2px solid var(--primary)' : '1px solid var(--border-color)',
-                  background: isActive ? 'linear-gradient(135deg, var(--primary), var(--secondary))' : 'var(--bg-card-hover)',
-                  color: isActive ? 'var(--primary-contrast, #050710)' : 'var(--text-primary)',
+                  border: isActive ? '1px solid var(--primary)' : '1px solid var(--border-color)',
+                  background: isActive ? 'rgba(0, 210, 255, 0.16)' : 'rgba(255,255,255,0.03)',
+                  color: isActive ? 'var(--primary)' : 'var(--text-secondary)',
                   whiteSpace: 'nowrap',
-                  transition: 'all 0.15s',
                 }}
               >
                 {tab.label}
@@ -210,21 +367,10 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
           })}
         </div>
 
-        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <div style={{ flex: '1 1 240px', position: 'relative' }}>
-            <input
-              type="text"
-              placeholder={lang === 'en' ? 'Search by exercise name, muscle, equipment...' : '🔍 اكتب اسم التمرين، العضلة، الأداة...'}
-              value={pickerQuery}
-              onChange={(e) => setPickerQuery(e.target.value)}
-              className="input-field"
-              style={{ padding: '11px 16px', fontSize: '13.5px', borderRadius: '12px', width: '100%' }}
-              autoFocus
-            />
-          </div>
-
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-            {EQUIPMENT_PILLS.map((eq) => {
+        {/* Collapsible Equipment Pills */}
+        {showEquipmentFilter && (
+          <div className="animated-fade" style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            {EQUIPMENT_PILLS(lang).map((eq) => {
               const isActive = pickerEquipment === eq.key;
               return (
                 <button
@@ -232,14 +378,14 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
                   type="button"
                   onClick={() => setPickerEquipment(eq.key)}
                   style={{
-                    padding: '6px 12px',
-                    borderRadius: '20px',
-                    fontSize: '11.5px',
+                    padding: '5px 11px',
+                    borderRadius: '999px',
+                    fontSize: '11px',
                     cursor: 'pointer',
-                    border: isActive ? '1px solid var(--primary)' : '1px solid var(--border-color)',
-                    background: isActive ? 'rgba(0, 210, 255, 0.15)' : 'var(--bg-card-hover)',
-                    color: isActive ? 'var(--primary)' : 'var(--text-secondary)',
-                    fontWeight: isActive ? 'bold' : 'normal',
+                    border: isActive ? '1px solid #10b981' : '1px solid var(--border-color)',
+                    background: isActive ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255,255,255,0.02)',
+                    color: isActive ? '#10b981' : 'var(--text-secondary)',
+                    fontWeight: isActive ? 800 : 500,
                   }}
                 >
                   {eq.label}
@@ -247,115 +393,160 @@ export const ExercisePickerModal: React.FC<ExercisePickerModalProps> = ({
               );
             })}
           </div>
-        </div>
+        )}
 
+        {/* Recent Picks Quick Strip (only when search is empty) */}
+        {!pickerQuery && recentNames.length > 0 && (
+          <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', alignItems: 'center', scrollbarWidth: 'none' }}>
+            <span style={{ fontSize: '10.5px', color: 'var(--text-muted)', whiteSpace: 'nowrap', fontWeight: 700 }}>
+              🕒 {isAr ? 'مؤخراً:' : 'Recent:'}
+            </span>
+            {recentNames.slice(0, 5).map((rName) => (
+              <button
+                key={rName}
+                type="button"
+                onClick={() => setPickerQuery(rName)}
+                style={{
+                  padding: '3px 9px',
+                  borderRadius: '999px',
+                  fontSize: '11px',
+                  background: 'rgba(255,255,255,0.04)',
+                  border: '1px solid rgba(255,255,255,0.1)',
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {rName}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Clean Compact Exercise Rows */}
         <div
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))',
-            gap: '12px',
-            maxHeight: '440px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+            flex: 1,
             overflowY: 'auto',
-            padding: '4px',
+            paddingInlineEnd: '2px',
           }}
         >
           {filteredList.length === 0 ? (
-            <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '40px 20px', color: 'var(--text-secondary)' }}>
-              <span style={{ fontSize: '32px' }}>🔍</span>
-              <p style={{ margin: '10px 0 0 0', fontSize: '13px' }}>
-                {lang === 'en' ? 'No exercises match your filter. Try changing muscle or search query.' : 'لم نجد تمارين مطابقة للفلتر المحدد. جرب تغيير العضلة أو كتابة اسم آخر.'}
+            <div style={{ textAlign: 'center', padding: '36px 16px', color: 'var(--text-secondary)' }}>
+              <span style={{ fontSize: '28px' }}>🔍</span>
+              <p style={{ margin: '8px 0 0 0', fontSize: '13px' }}>
+                {isAr ? 'لم نجد تمارين مطابقة. جرب كلمة بحث أخرى.' : 'No matching exercises found. Try another query.'}
               </p>
             </div>
           ) : (
             filteredList.map((item, idx) => {
+              const itemKey = String(item.id || `${item.name_en || item.name}_${idx}`);
+              const isSelected = Boolean(selectedItems[itemKey]);
               const nameAr = item.name_ar || item.name_en || item.name || 'تمرين';
               const nameEn = item.name_en || item.name || 'Exercise';
-              const muscle = item.muscle_ar || item.muscle_en || item.targetMuscle || 'عضلات';
-              const equip = item.equipment_ar || item.equipment_en || item.equipment || 'أداة';
+              const muscle = (isAr ? item.muscle_ar : item.muscle_en) || item.muscle_ar || item.muscle_en || item.targetMuscle || '';
+              const equip = (isAr ? item.equipment_ar : item.equipment_en) || item.equipment_ar || item.equipment_en || item.equipment || '';
               const img = item.image_url || item.gif_url || '';
 
               return (
                 <div
-                  key={item.id || idx}
-                  className="glass-panel"
+                  key={itemKey}
+                  onClick={() => handleRowClick(item, itemKey)}
                   style={{
-                    padding: '12px',
+                    padding: '9px 12px',
                     borderRadius: '14px',
-                    border: '1px solid var(--border-color)',
-                    background: 'var(--bg-card-hover)',
+                    border: isSelected ? '1.5px solid #10b981' : '1px solid var(--border-color)',
+                    background: isSelected ? 'rgba(16, 185, 129, 0.1)' : 'rgba(255, 255, 255, 0.025)',
                     display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                    gap: '10px',
-                    transition: 'all 0.2s ease',
+                    alignItems: 'center',
+                    gap: '12px',
+                    cursor: 'pointer',
+                    transition: 'all 0.15s ease',
                   }}
                 >
-                  <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                    <div style={{ width: '48px', height: '48px', borderRadius: '10px', overflow: 'hidden', background: 'var(--bg-card)', flexShrink: 0, border: '1px solid var(--border-color)' }}>
-                      <ExerciseImage src={img} alt={nameEn} muscle={item.muscle_en || item.targetMuscle} />
+                  <div style={{ width: '46px', height: '46px', borderRadius: '10px', overflow: 'hidden', background: '#060a16', flexShrink: 0, border: '1px solid rgba(255,255,255,0.08)' }}>
+                    <ExerciseImage src={img} alt={nameEn} muscle={item.muscle_en || item.targetMuscle} autoAnimate={false} />
+                  </div>
+
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div style={{ fontSize: '13.5px', fontWeight: 800, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {isAr ? nameAr : nameEn}
                     </div>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: '13px', fontWeight: '800', color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {lang === 'en' ? nameEn : nameAr}
-                      </div>
-                      {lang === 'ar' && nameEn && (
-                        <div style={{ fontSize: '11px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                          {nameEn}
-                        </div>
-                      )}
-                      <div style={{ display: 'flex', gap: '4px', marginTop: '4px', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '10px', background: 'rgba(0, 210, 255, 0.12)', color: 'var(--primary)', padding: '1px 6px', borderRadius: '6px', fontWeight: 'bold' }}>
-                          🎯 {muscle}
-                        </span>
-                        <span style={{ fontSize: '10px', background: 'var(--border-color)', color: 'var(--text-secondary)', padding: '1px 6px', borderRadius: '6px' }}>
-                          🏋️ {equip}
-                        </span>
-                      </div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-secondary)', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {muscle}{equip ? ` • ${equip}` : ''}
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSelectExercise({
-                        id: Date.now(),
-                        name: lang === 'en' ? nameEn : nameAr,
-                        targetMuscle: item.muscle_en || item.targetMuscle || 'Chest',
-                        weight: item.equipment_en || item.equipment || 'Dumbbells',
-                        imageUrl: img,
-                        sets: 3,
-                        reps: '10-12',
-                        restSeconds: 60,
-                        exerciseTips: item.instructions_ar || item.instructions_en || '',
-                      })
-                    }
-                    className="glow-btn"
+                  <div
                     style={{
-                      width: '100%',
-                      padding: '7px 10px',
-                      fontSize: '12px',
-                      borderRadius: '8px',
-                      justifyContent: 'center',
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '50%',
                       display: 'flex',
                       alignItems: 'center',
-                      gap: '6px',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                      background: isSelected ? '#10b981' : 'rgba(0, 210, 255, 0.14)',
+                      color: isSelected ? '#050710' : 'var(--primary)',
+                      border: isSelected ? 'none' : '1px solid rgba(0, 210, 255, 0.35)',
                     }}
                   >
-                    <span>
-                      {isReplaceMode
-                        ? lang === 'en'
-                          ? 'Choose This Exercise ⚡'
-                          : 'استبدال بهذا التمرين ⚡'
-                        : lang === 'en'
-                        ? '+ Add to Routine'
-                        : '+ إضافة إلى اليوم التدريبي'}
-                    </span>
-                  </button>
+                    {isSelected ? <Check size={16} strokeWidth={3} /> : <Plus size={16} />}
+                  </div>
                 </div>
               );
             })
           )}
         </div>
+
+        {/* Sticky Multi-Select Confirm Bar */}
+        {!isReplaceMode && selectedCount > 0 && (
+          <div
+            className="animated-fade"
+            style={{
+              paddingTop: '10px',
+              borderTop: '1px solid var(--border-color)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '10px',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => setSelectedItems({})}
+              className="secondary-btn"
+              style={{ padding: '11px 14px', fontSize: '12px', borderRadius: '12px' }}
+            >
+              {isAr ? 'مسح' : 'Clear'}
+            </button>
+            <button
+              type="button"
+              onClick={handleConfirmBatch}
+              className="glow-btn shimmer-glow"
+              style={{
+                flex: 1,
+                padding: '12px 18px',
+                fontSize: '14px',
+                fontWeight: 900,
+                borderRadius: '12px',
+                justifyContent: 'center',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+              }}
+            >
+              <Check size={17} />
+              <span>
+                {isAr
+                  ? `إضافة (${selectedCount}) ${selectedCount === 1 ? 'تمرين' : 'تمارين'} إلى اليوم`
+                  : `Add (${selectedCount}) ${selectedCount === 1 ? 'Exercise' : 'Exercises'} to Day`}
+              </span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -40,7 +40,8 @@ import {
   VolumeX,
   TrendingUp,
   Zap,
-  Activity
+  Activity,
+  MoreVertical
 } from 'lucide-react';
 
 interface GlobalWorkoutPlayerProps {
@@ -57,7 +58,6 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
     removeSet,
     skipRest,
     addRestSeconds,
-    togglePauseRestTimer,
     togglePauseWorkout,
     nextExercise,
     prevExercise,
@@ -80,6 +80,8 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
   const [showQuickSwapModal, setShowQuickSwapModal] = useState(false);
   const [showMuscleWiki, setShowMuscleWiki] = useState(false);
   const [showPlateCalc, setShowPlateCalc] = useState(false);
+  const [showHeaderMenu, setShowHeaderMenu] = useState(false);
+  const [showRpeColumn, setShowRpeColumn] = useState(false);
   const [waterToast, setWaterToast] = useState<string | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
 
@@ -717,90 +719,13 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
             </div>
           </div>
 
-          {/* Action Buttons: Express 30m, Warmup, Card, Focus, Minimize & Discard */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-            
-            {/* ⚡ Express 30m Mode Toggle */}
-            <button
-              onClick={() => setIsExpressMode(!isExpressMode)}
-              className={isExpressMode ? 'glow-btn shimmer-glow' : 'secondary-btn'}
-              style={{
-                padding: '6px 11px',
-                fontSize: '11.5px',
-                borderRadius: '9px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                borderColor: isExpressMode ? '#f59e0b' : 'rgba(245, 158, 11, 0.4)',
-                color: isExpressMode ? '#fff' : '#f59e0b',
-                background: isExpressMode ? 'linear-gradient(135deg, #f59e0b, #d97706)' : undefined,
-              }}
-              title={isAr ? 'وضع التمرين السريع 30 دقيقة: يركز على التمارين الأساسية ويقلص وقت الراحة' : 'Express 30m Workout: focuses on heavy compound lifts and caps rest'}
-            >
-              <Zap size={13} />
-              <span>{isExpressMode ? (isAr ? 'سريع 30د ⚡' : 'Express 30m ⚡') : (isAr ? 'وضع 30د ⚡' : '30m Mode ⚡')}</span>
-            </button>
-
-            {/* 🤸‍♂️ Warmup 3m */}
-            <button
-              onClick={() => setShowDynamicWarmupModal(true)}
-              className="secondary-btn"
-              style={{
-                padding: '6px 10px',
-                fontSize: '11.5px',
-                borderRadius: '9px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                borderColor: '#10b981',
-                color: '#10b981',
-              }}
-              title={isAr ? 'الإحماء الحركي الذكي (3 دقائق)' : '3-min Dynamic Mobility Warmup'}
-            >
-              <span>🤸‍♂️ {isAr ? 'إحماء' : 'Warmup'}</span>
-            </button>
-
-            {/* 📷 Routine Card */}
-            <button
-              onClick={() => setShowRoutineCardModal(true)}
-              className="secondary-btn"
-              style={{
-                padding: '6px 10px',
-                fontSize: '11.5px',
-                borderRadius: '9px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '4px',
-                borderColor: 'var(--primary)',
-                color: 'var(--primary)',
-              }}
-              title={isAr ? 'تصدير بطاقة التمرين للجيم' : 'Export Gym Routine Card'}
-            >
-              <span>📷 {isAr ? 'بطاقة' : 'Card'}</span>
-            </button>
-
+          {/* Clean Action Bar: Focus + Minimize + ⋮ More Tools Dropdown */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', position: 'relative' }}>
             {/* 🎯 Focus Mode Toggle */}
             <button
+              type="button"
               onClick={() => setIsFocusMode(true)}
               className="glow-btn"
-              style={{
-                padding: '6px 12px',
-                fontSize: '11.5px',
-                borderRadius: '9px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                fontWeight: 'bold',
-              }}
-            >
-              <Target size={13} />
-              <span>{isAr ? 'تركيز 🎯' : 'Focus 🎯'}</span>
-            </button>
-
-            <button
-              onClick={minimizePlayer}
-              title={isAr ? 'تصغير والتصفح في الخلفية' : 'Minimize to background'}
-              className="secondary-btn"
               style={{
                 padding: '7px 12px',
                 fontSize: '12px',
@@ -808,28 +733,106 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
                 display: 'flex',
                 alignItems: 'center',
                 gap: '5px',
+                fontWeight: 'bold',
+              }}
+            >
+              <Target size={13} />
+              <span>{isAr ? 'تركيز' : 'Focus'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={minimizePlayer}
+              title={isAr ? 'تصغير والتصفح في الخلفية' : 'Minimize to background'}
+              className="secondary-btn"
+              style={{
+                padding: '7px 10px',
+                fontSize: '12px',
+                borderRadius: '10px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '4px',
                 background: 'rgba(255, 255, 255, 0.06)',
               }}
             >
               <Minimize2 size={14} />
-              <span>{isAr ? 'تصغير' : 'Minimize'}</span>
             </button>
 
             <button
-              onClick={discardSession}
-              title={isAr ? 'إلغاء التمرين نهائياً' : 'Discard Workout'}
+              type="button"
+              onClick={() => setShowHeaderMenu((v) => !v)}
+              aria-label={isAr ? 'خيارات الجلسة' : 'Session options'}
+              className="secondary-btn"
               style={{
-                padding: '7px 10px',
-                background: 'rgba(239, 68, 68, 0.1)',
-                border: '1px solid rgba(239, 68, 68, 0.25)',
-                color: '#ef4444',
+                width: '34px',
+                height: '34px',
+                padding: 0,
                 borderRadius: '10px',
-                cursor: 'pointer',
-                fontSize: '12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                background: showHeaderMenu ? 'rgba(0, 210, 255, 0.16)' : 'rgba(255, 255, 255, 0.06)',
+                borderColor: showHeaderMenu ? 'var(--primary)' : 'var(--border-color)',
               }}
             >
-              <Square size={13} />
+              <MoreVertical size={15} />
             </button>
+
+            {showHeaderMenu && (
+              <div
+                className="glass-panel animated-fade"
+                style={{
+                  position: 'absolute',
+                  top: '42px',
+                  insetInlineEnd: 0,
+                  minWidth: '210px',
+                  padding: '8px',
+                  borderRadius: '14px',
+                  background: 'rgba(10, 15, 28, 0.98)',
+                  border: '1px solid var(--border-color)',
+                  boxShadow: '0 16px 40px rgba(0,0,0,0.75)',
+                  zIndex: 50,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '4px',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => { setIsExpressMode(!isExpressMode); setShowHeaderMenu(false); }}
+                  className="secondary-btn"
+                  style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 10px', fontSize: '12px', border: 'none', background: isExpressMode ? 'rgba(245, 158, 11, 0.16)' : 'transparent', color: '#f59e0b' }}
+                >
+                  <Zap size={13} />
+                  <span>{isExpressMode ? (isAr ? 'إلغاء وضع 30 دقيقة ⚡' : 'Exit 30m Express') : (isAr ? 'وضع سريع 30 دقيقة ⚡' : '30m Express Mode ⚡')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setShowDynamicWarmupModal(true); setShowHeaderMenu(false); }}
+                  className="secondary-btn"
+                  style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 10px', fontSize: '12px', border: 'none', background: 'transparent', color: '#10b981' }}
+                >
+                  <span>🤸‍♂️ {isAr ? 'إحماء حركي (3 دقائق)' : '3-Min Warmup'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setShowRoutineCardModal(true); setShowHeaderMenu(false); }}
+                  className="secondary-btn"
+                  style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 10px', fontSize: '12px', border: 'none', background: 'transparent' }}
+                >
+                  <span>📷 {isAr ? 'بطاقة التمرين' : 'Routine Card'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setShowHeaderMenu(false); discardSession(); }}
+                  className="secondary-btn"
+                  style={{ width: '100%', justifyContent: 'flex-start', padding: '8px 10px', fontSize: '12px', border: 'none', background: 'transparent', color: '#ef4444' }}
+                >
+                  <Square size={12} />
+                  <span>{isAr ? 'إلغاء الجلسة نهائياً' : 'Discard Workout'}</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -878,50 +881,30 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
                 src={currentEx.gif_url || currentEx.image_url || currentEx.videoUrl || currentEx.imageUrl}
                 alt={exName}
                 muscle={currentEx.muscle_en || currentEx.muscle_ar || currentEx.targetMuscle}
+                showBadge={true}
                 style={{ width: '100%', height: '100%', objectFit: 'contain' }}
               />
             </div>
 
             <div>
-              <h3 style={{ fontSize: '18px', fontWeight: '800', margin: '0 0 4px 0', color: '#fff' }}>
+              <h3 style={{ fontSize: '18px', fontWeight: '800', margin: '0 0 2px 0', color: '#fff' }}>
                 {exName}
               </h3>
-              {currentEx.name_en && (
-                <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '8px' }}>
-                  {currentEx.name_en}
-                </div>
-              )}
+              <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginBottom: '10px' }}>
+                🎯 {currentEx.muscle_ar || currentEx.muscle_en || currentEx.targetMuscle || 'عام'} • 🏋️ {currentEx.equipment_ar || currentEx.equipment_en || 'وزن الجسم'}
+              </div>
 
-              {/* Memory of Last Completed Weight/Reps */}
-              {(() => {
-                const hist = getExerciseHistoryAndSuggestion(currentEx.name || currentEx.name_en, currentEx.weight, currentEx.reps);
-                if (!hist || !hist.lastWeight) return null;
-                return (
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.3)', borderRadius: '8px', padding: '4px 10px', fontSize: '11.5px', color: '#f59e0b', fontWeight: '700', marginBottom: '8px' }}>
-                    <span>🏆 {isAr ? 'آخر أداء لك:' : 'Last Recorded:'}</span>
-                    <span style={{ color: '#fff' }}>{hist.lastWeight} × {hist.lastReps} {isAr ? 'عدة' : 'reps'}</span>
-                  </div>
-                );
-              })()}
-
+              {/* Compact Calm Tool Strip */}
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-                <span style={{ fontSize: '11px', background: 'rgba(59, 130, 246, 0.15)', color: '#60a5fa', padding: '3px 8px', borderRadius: '6px' }}>
-                  🎯 {currentEx.muscle_ar || currentEx.muscle_en || currentEx.targetMuscle || 'عام'}
-                </span>
-                <span style={{ fontSize: '11px', background: 'rgba(255, 255, 255, 0.06)', color: 'var(--text-secondary)', padding: '3px 8px', borderRadius: '6px' }}>
-                  🏋️ {currentEx.equipment_ar || currentEx.equipment_en || 'وزن الجسم'}
-                </span>
-                
-                {/* 💡 MuscleWiki Pro Form & Anatomy */}
                 <button
                   type="button"
                   onClick={() => setShowMuscleWiki(true)}
                   style={{
-                    background: 'rgba(0, 210, 255, 0.15)',
-                    border: '1px solid rgba(0, 210, 255, 0.4)',
+                    background: 'rgba(0, 210, 255, 0.1)',
+                    border: '1px solid rgba(0, 210, 255, 0.3)',
                     color: 'var(--primary)',
-                    padding: '3px 8px',
-                    borderRadius: '6px',
+                    padding: '5px 9px',
+                    borderRadius: '8px',
                     fontSize: '11px',
                     fontWeight: 'bold',
                     cursor: 'pointer',
@@ -931,19 +914,18 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
                   }}
                 >
                   <Activity size={11} />
-                  <span>{isAr ? 'تشريح ودليل MuscleWiki 💡' : 'MuscleWiki Anatomy 💡'}</span>
+                  <span>{isAr ? 'دليل الأداء' : 'Form Guide'}</span>
                 </button>
 
-                {/* 🏋️ 1-Tap Olympic Barbell Plate Calculator */}
                 <button
                   type="button"
                   onClick={() => setShowPlateCalc(true)}
                   style={{
-                    background: 'rgba(16, 185, 129, 0.14)',
-                    border: '1px solid rgba(16, 185, 129, 0.4)',
+                    background: 'rgba(16, 185, 129, 0.1)',
+                    border: '1px solid rgba(16, 185, 129, 0.3)',
                     color: '#10b981',
-                    padding: '3px 8px',
-                    borderRadius: '6px',
+                    padding: '5px 9px',
+                    borderRadius: '8px',
                     fontSize: '11px',
                     fontWeight: 'bold',
                     cursor: 'pointer',
@@ -952,19 +934,18 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
                     gap: '4px',
                   }}
                 >
-                  <span>🏋️ {isAr ? 'حاسبة طارات البار' : 'Plate Calc'}</span>
+                  <span>🏋️ {isAr ? 'طارات البار' : 'Plates'}</span>
                 </button>
 
-                {/* 🔀 Quick Alternative Switcher */}
                 <button
                   type="button"
                   onClick={() => setShowQuickSwapModal(!showQuickSwapModal)}
                   style={{
-                    background: 'rgba(139, 92, 246, 0.15)',
-                    border: '1px solid rgba(139, 92, 246, 0.4)',
-                    color: '#8b5cf6',
-                    padding: '3px 8px',
-                    borderRadius: '6px',
+                    background: 'rgba(139, 92, 246, 0.1)',
+                    border: '1px solid rgba(139, 92, 246, 0.3)',
+                    color: '#a78bfa',
+                    padding: '5px 9px',
+                    borderRadius: '8px',
                     fontSize: '11px',
                     fontWeight: 'bold',
                     cursor: 'pointer',
@@ -974,38 +955,40 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
                   }}
                 >
                   <RefreshCw size={11} />
-                  <span>{isAr ? 'بديل سريع 🔀' : 'Quick Swap 🔀'}</span>
+                  <span>{isAr ? 'بديل' : 'Swap'}</span>
                 </button>
 
-                {/* ⏱️ Isometric Hold Timer for Static Exercises */}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (isHolding) {
-                      setIsHolding(false);
-                      updateSetLog(state.activeExerciseIndex, state.currentSetIndex, { reps: `${holdTimerSeconds}s` });
-                    } else {
-                      setHoldTimerSeconds(0);
-                      setIsHolding(true);
-                    }
-                  }}
-                  style={{
-                    background: isHolding ? 'rgba(239, 68, 68, 0.2)' : 'rgba(16, 185, 129, 0.15)',
-                    border: isHolding ? '1px solid #ef4444' : '1px solid rgba(16, 185, 129, 0.4)',
-                    color: isHolding ? '#ef4444' : '#10b981',
-                    padding: '3px 8px',
-                    borderRadius: '6px',
-                    fontSize: '11px',
-                    fontWeight: 'bold',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                  }}
-                >
-                  <Timer size={11} />
-                  <span>{isHolding ? `${isAr ? 'إيقاف الثبات' : 'Stop'}: ${holdTimerSeconds}s ⏱️` : (isAr ? 'مؤقت الثبات (Plank) ⏱️' : 'Hold Timer ⏱️')}</span>
-                </button>
+                {/* Show Hold Timer ONLY for isometric/plank exercises */}
+                {/plank|hold|wall\s*sit|isometric|بلانك|ثبات/i.test(`${currentEx.name || ''} ${currentEx.name_en || ''}`) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isHolding) {
+                        setIsHolding(false);
+                        updateSetLog(state.activeExerciseIndex, state.currentSetIndex, { reps: `${holdTimerSeconds}s` });
+                      } else {
+                        setHoldTimerSeconds(0);
+                        setIsHolding(true);
+                      }
+                    }}
+                    style={{
+                      background: isHolding ? 'rgba(239, 68, 68, 0.2)' : 'rgba(16, 185, 129, 0.15)',
+                      border: isHolding ? '1px solid #ef4444' : '1px solid rgba(16, 185, 129, 0.4)',
+                      color: isHolding ? '#ef4444' : '#10b981',
+                      padding: '5px 9px',
+                      borderRadius: '8px',
+                      fontSize: '11px',
+                      fontWeight: 'bold',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <Timer size={11} />
+                    <span>{isHolding ? `${isAr ? 'إيقاف' : 'Stop'}: ${holdTimerSeconds}s` : (isAr ? 'مؤقت الثبات' : 'Hold Timer')}</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1107,17 +1090,18 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
                   </div>
                 </div>
 
-                {/* Rest Quick Action Buttons */}
+                {/* Streamlined Rest Actions: +30s, Skip, Mute & Quick Water Icon */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <button
+                    type="button"
                     onClick={() => addRestSeconds(30)}
                     style={{
                       background: 'rgba(255, 255, 255, 0.08)',
                       border: '1px solid rgba(255, 255, 255, 0.2)',
                       color: '#fff',
-                      padding: '6px 10px',
-                      borderRadius: '8px',
-                      fontSize: '11.5px',
+                      padding: '7px 11px',
+                      borderRadius: '9px',
+                      fontSize: '12px',
                       cursor: 'pointer',
                       fontWeight: 'bold',
                     }}
@@ -1126,65 +1110,14 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
                   </button>
 
                   <button
-                    onClick={() => setSoundEnabled(!soundEnabled)}
-                    title={soundEnabled ? 'صوت الجرس مفعل' : 'الصوت مكتوم'}
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.08)',
-                      border: '1px solid rgba(255, 255, 255, 0.2)',
-                      color: soundEnabled ? '#10b981' : '#94a3b8',
-                      padding: '6px 8px',
-                      borderRadius: '8px',
-                      fontSize: '11.5px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                    }}
-                  >
-                    {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
-                  </button>
-
-                  <button
-                    onClick={handleQuickWaterSip}
-                    style={{
-                      background: 'rgba(6, 182, 212, 0.15)',
-                      border: '1px solid rgba(6, 182, 212, 0.35)',
-                      color: 'var(--secondary)',
-                      padding: '6px 10px',
-                      borderRadius: '8px',
-                      fontSize: '11.5px',
-                      cursor: 'pointer',
-                      fontWeight: 'bold',
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '4px',
-                    }}
-                  >
-                    <Droplets size={13} />
-                    <span>+200ml 💧</span>
-                  </button>
-
-                  <button
-                    onClick={togglePauseRestTimer}
-                    style={{
-                      background: 'rgba(255, 255, 255, 0.08)',
-                      border: '1px solid rgba(255, 255, 255, 0.2)',
-                      color: '#fff',
-                      padding: '6px 10px',
-                      borderRadius: '8px',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {state.isRestPaused ? <Play size={14} color="#10b981" /> : <Pause size={14} color="#f59e0b" />}
-                  </button>
-
-                  <button
+                    type="button"
                     onClick={skipRest}
                     style={{
-                      background: 'rgba(245, 158, 11, 0.2)',
-                      border: '1px solid rgba(245, 158, 11, 0.4)',
+                      background: 'rgba(245, 158, 11, 0.22)',
+                      border: '1px solid rgba(245, 158, 11, 0.45)',
                       color: '#f59e0b',
-                      padding: '6px 12px',
-                      borderRadius: '8px',
+                      padding: '7px 13px',
+                      borderRadius: '9px',
                       fontSize: '12px',
                       fontWeight: 'bold',
                       cursor: 'pointer',
@@ -1194,7 +1127,43 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
                     }}
                   >
                     <FastForward size={14} />
-                    <span>{isAr ? 'تخطي الراحة' : 'Skip Rest'}</span>
+                    <span>{isAr ? 'تخطي' : 'Skip'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setSoundEnabled(!soundEnabled)}
+                    title={soundEnabled ? 'صوت الجرس مفعل' : 'الصوت مكتوم'}
+                    style={{
+                      background: 'rgba(255, 255, 255, 0.06)',
+                      border: '1px solid rgba(255, 255, 255, 0.14)',
+                      color: soundEnabled ? '#10b981' : '#94a3b8',
+                      padding: '7px 8px',
+                      borderRadius: '9px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                    }}
+                  >
+                    {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleQuickWaterSip}
+                    title={isAr ? '+200مل ماء' : '+200ml water'}
+                    style={{
+                      background: 'rgba(6, 182, 212, 0.12)',
+                      border: '1px solid rgba(6, 182, 212, 0.3)',
+                      color: 'var(--secondary)',
+                      padding: '7px 8px',
+                      borderRadius: '9px',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Droplets size={14} />
                   </button>
                 </div>
               </div>
@@ -1205,12 +1174,14 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', tableLayout: 'fixed' }}>
                 <thead>
                   <tr style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.1)', color: 'var(--text-secondary)', textAlign: 'center' }}>
-                    <th style={{ padding: '8px 4px', width: '45px', textAlign: 'center' }}>{isAr ? 'الجولة' : 'Set'}</th>
-                    <th style={{ padding: '8px 4px', width: '30%', textAlign: 'center' }}>{isAr ? 'الوزن' : 'Weight'}</th>
-                    <th style={{ padding: '8px 4px', width: '30%', textAlign: 'center' }}>{isAr ? 'التكرار / المدة' : 'Reps / Time'}</th>
-                    <th style={{ padding: '8px 4px', width: '68px', textAlign: 'center' }}>{isAr ? 'RPE' : 'RPE'}</th>
-                    <th style={{ padding: '8px 4px', width: '48px', textAlign: 'center' }}>{isAr ? 'إنجاز' : 'Done'}</th>
-                    <th style={{ padding: '8px 2px', width: '32px' }}></th>
+                    <th style={{ padding: '8px 4px', width: '42px', textAlign: 'center' }}>{isAr ? 'جولة' : 'Set'}</th>
+                    <th style={{ padding: '8px 4px', width: showRpeColumn ? '30%' : '38%', textAlign: 'center' }}>{isAr ? 'الوزن' : 'Weight'}</th>
+                    <th style={{ padding: '8px 4px', width: showRpeColumn ? '28%' : '36%', textAlign: 'center' }}>{isAr ? 'التكرار' : 'Reps'}</th>
+                    {showRpeColumn && (
+                      <th style={{ padding: '8px 4px', width: '64px', textAlign: 'center' }}>RPE</th>
+                    )}
+                    <th style={{ padding: '8px 4px', width: '48px', textAlign: 'center' }}>{isAr ? 'تم' : 'Done'}</th>
+                    <th style={{ padding: '8px 2px', width: '30px' }}></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1327,31 +1298,33 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
                           </div>
                         </td>
 
-                        <td style={{ padding: '6px 3px' }}>
-                          <select
-                            value={setLog.rpe || ''}
-                            onChange={(e) => updateSetLog(state.activeExerciseIndex, sIdx, { rpe: e.target.value ? Number(e.target.value) : undefined })}
-                            aria-label={isAr ? `مقياس الجهد RPE للجولة ${setLog.setNumber}` : `RPE for set ${setLog.setNumber}`}
-                            style={{
-                              width: '100%',
-                              padding: '7px 2px',
-                              textAlign: 'center',
-                              background: 'rgba(0, 0, 0, 0.4)',
-                              border: '1px solid rgba(255, 255, 255, 0.15)',
-                              borderRadius: '8px',
-                              color: setLog.rpe && setLog.rpe >= 9 ? '#ef4444' : setLog.rpe && setLog.rpe >= 7 ? '#f59e0b' : 'var(--primary)',
-                              fontSize: '11.5px',
-                              fontWeight: 'bold',
-                            }}
-                          >
-                            <option value="">RPE</option>
-                            <option value="6">6 (@4 RIR)</option>
-                            <option value="7">7 (@3 RIR)</option>
-                            <option value="8">8 (@2 RIR)</option>
-                            <option value="9">9 (@1 RIR)</option>
-                            <option value="10">10 (Max 🔥)</option>
-                          </select>
-                        </td>
+                        {showRpeColumn && (
+                          <td style={{ padding: '6px 3px' }}>
+                            <select
+                              value={setLog.rpe || ''}
+                              onChange={(e) => updateSetLog(state.activeExerciseIndex, sIdx, { rpe: e.target.value ? Number(e.target.value) : undefined })}
+                              aria-label={isAr ? `مقياس الجهد RPE للجولة ${setLog.setNumber}` : `RPE for set ${setLog.setNumber}`}
+                              style={{
+                                width: '100%',
+                                padding: '7px 2px',
+                                textAlign: 'center',
+                                background: 'rgba(0, 0, 0, 0.4)',
+                                border: '1px solid rgba(255, 255, 255, 0.15)',
+                                borderRadius: '8px',
+                                color: setLog.rpe && setLog.rpe >= 9 ? '#ef4444' : setLog.rpe && setLog.rpe >= 7 ? '#f59e0b' : 'var(--primary)',
+                                fontSize: '11.5px',
+                                fontWeight: 'bold',
+                              }}
+                            >
+                              <option value="">RPE</option>
+                              <option value="6">6 (@4 RIR)</option>
+                              <option value="7">7 (@3 RIR)</option>
+                              <option value="8">8 (@2 RIR)</option>
+                              <option value="9">9 (@1 RIR)</option>
+                              <option value="10">10 (Max 🔥)</option>
+                            </select>
+                          </td>
+                        )}
 
                         <td style={{ padding: '6px 2px', textAlign: 'center' }}>
                           <button
@@ -1402,26 +1375,46 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
               </table>
             </div>
 
-            {/* Add Set Button */}
-            <button
-              onClick={() => addNewSet(state.activeExerciseIndex)}
-              className="secondary-btn"
-              style={{
-                width: '100%',
-                padding: '10px',
-                borderRadius: '12px',
-                fontSize: '13px',
-                fontWeight: 'bold',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '6px',
-                background: 'rgba(255, 255, 255, 0.04)',
-              }}
-            >
-              <Plus size={15} />
-              <span>{isAr ? 'إضافة جولة إضافية (+)' : 'Add Set (+)'}</span>
-            </button>
+            {/* Add Set + Optional RPE Column Toggle */}
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <button
+                type="button"
+                onClick={() => addNewSet(state.activeExerciseIndex)}
+                className="secondary-btn"
+                style={{
+                  flex: 1,
+                  padding: '10px',
+                  borderRadius: '12px',
+                  fontSize: '13px',
+                  fontWeight: 'bold',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  background: 'rgba(255, 255, 255, 0.04)',
+                }}
+              >
+                <Plus size={15} />
+                <span>{isAr ? 'إضافة جولة (+)' : 'Add Set (+)'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowRpeColumn((v) => !v)}
+                className="secondary-btn"
+                title={isAr ? 'إظهار/إخفاء عمود شدة التمرين RPE' : 'Toggle RPE intensity column'}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: '12px',
+                  fontSize: '11.5px',
+                  fontWeight: 800,
+                  borderColor: showRpeColumn ? 'var(--primary)' : 'var(--border-color)',
+                  color: showRpeColumn ? 'var(--primary)' : 'var(--text-secondary)',
+                  background: showRpeColumn ? 'rgba(0, 210, 255, 0.12)' : 'rgba(255, 255, 255, 0.03)',
+                }}
+              >
+                {showRpeColumn ? 'RPE ✓' : '+ RPE'}
+              </button>
+            </div>
           </div>
         </div>
 

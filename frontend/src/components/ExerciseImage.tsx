@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { Dumbbell } from 'lucide-react';
+import { Dumbbell, Pause, Play } from 'lucide-react';
 
 interface ExerciseImageProps {
   src?: string | null;
@@ -28,39 +28,7 @@ function toCdnUrl(url?: string | null): string {
   return trimmed;
 }
 
-// Guaranteed High-Availability HD CDN Images per Muscle Group
-const VERIFIED_MUSCLE_FALLBACKS: Record<string, string> = {
-  chest: 'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?w=600&auto=format&fit=crop&q=85',
-  pectoral: 'https://images.unsplash.com/photo-1571019614242-c5c5dee9f50b?w=600&auto=format&fit=crop&q=85',
-  back: 'https://images.unsplash.com/photo-1603287681836-b174ce5074c2?w=600&auto=format&fit=crop&q=85',
-  lat: 'https://images.unsplash.com/photo-1603287681836-b174ce5074c2?w=600&auto=format&fit=crop&q=85',
-  shoulder: 'https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=600&auto=format&fit=crop&q=85',
-  deltoid: 'https://images.unsplash.com/photo-1541534741688-6078c6bfb5c5?w=600&auto=format&fit=crop&q=85',
-  bicep: 'https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?w=600&auto=format&fit=crop&q=85',
-  tricep: 'https://images.unsplash.com/photo-1530822847156-5df684ec5ee1?w=600&auto=format&fit=crop&q=85',
-  quad: 'https://images.unsplash.com/photo-1574680096145-d05b474e2155?w=600&auto=format&fit=crop&q=85',
-  thigh: 'https://images.unsplash.com/photo-1574680096145-d05b474e2155?w=600&auto=format&fit=crop&q=85',
-  hamstring: 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=600&auto=format&fit=crop&q=85',
-  glute: 'https://images.unsplash.com/photo-1518611012118-696072aa579a?w=600&auto=format&fit=crop&q=85',
-  calf: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=600&auto=format&fit=crop&q=85',
-  calves: 'https://images.unsplash.com/photo-1534438327276-14e5300c3a48?w=600&auto=format&fit=crop&q=85',
-  ab: 'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?w=600&auto=format&fit=crop&q=85',
-  core: 'https://images.unsplash.com/photo-1571019613454-1cb2f99b2d8b?w=600&auto=format&fit=crop&q=85',
-  forearm: 'https://images.unsplash.com/photo-1581009146145-b5ef050c2e1e?w=600&auto=format&fit=crop&q=85',
-  cardio: 'https://images.unsplash.com/photo-1538805060514-97d9cc17730c?w=600&auto=format&fit=crop&q=85',
-  default: 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=600&auto=format&fit=crop&q=85'
-};
-
-function getMuscleFallback(muscle?: string | null): string {
-  if (!muscle) return VERIFIED_MUSCLE_FALLBACKS.default;
-  const m = muscle.toLowerCase();
-  for (const [key, url] of Object.entries(VERIFIED_MUSCLE_FALLBACKS)) {
-    if (m.includes(key)) return url;
-  }
-  return VERIFIED_MUSCLE_FALLBACKS.default;
-}
-
-// Extensive Mapping of Common Bodybuilding Exercise Names to HD 2-Frame CDN Datasets
+// Extensive Mapping of Common Bodybuilding Exercise Names to Verified 2-Frame CDN Datasets
 const EXERCISE_DB_NAME_MAP: Record<string, string> = {
   'seated dumbbell shoulder press': 'Dumbbell_Seated_Shoulder_Press',
   'dumbbell shoulder press': 'Dumbbell_Shoulder_Press',
@@ -88,6 +56,7 @@ const EXERCISE_DB_NAME_MAP: Record<string, string> = {
   'bent over row': 'Barbell_Bent_Over_Row',
   'seated cable row': 'Cable_Seated_Row',
   'deadlift': 'Barbell_Deadlift',
+  'romanian deadlift': 'Romanian_Deadlift',
   'barbell squat': 'Barbell_Full_Squat',
   'squat': 'Barbell_Full_Squat',
   'leg press': 'Sled_45_Leg_Press',
@@ -104,7 +73,7 @@ const EXERCISE_DB_NAME_MAP: Record<string, string> = {
   'dips': 'Chest_Dip',
   'plank': 'Plank',
   'hanging leg raise': 'Hanging_Leg_Raise',
-  'crunch': 'Crunch',
+  'crunch': 'Crunches',
 };
 
 function resolveExerciseFramesByName(name?: string): { frame0: string; frame1: string } | null {
@@ -122,13 +91,133 @@ function resolveExerciseFramesByName(name?: string): { frame0: string; frame1: s
     }
   }
 
-  const normalized = clean.replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, '_');
-  if (normalized.length > 3) {
-    const base = `https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@main/exercises/${normalized}`;
-    return { frame0: `${base}/0.jpg`, frame1: `${base}/1.jpg` };
-  }
   return null;
 }
+
+type MuscleZone =
+  | 'chest'
+  | 'back'
+  | 'shoulders'
+  | 'arms'
+  | 'legs'
+  | 'glutes'
+  | 'abs'
+  | 'calves'
+  | 'cardio'
+  | 'general';
+
+function classifyMuscleZone(muscle?: string | null): { zone: MuscleZone; accent: string; label: string } {
+  const m = (muscle || '').toLowerCase();
+  if (m.includes('chest') || m.includes('pec') || m.includes('صدر')) {
+    return { zone: 'chest', accent: '#00d2ff', label: muscle || 'Chest' };
+  }
+  if (m.includes('back') || m.includes('lat') || m.includes('trap') || m.includes('ظهر') || m.includes('مجنص')) {
+    return { zone: 'back', accent: '#10b981', label: muscle || 'Back' };
+  }
+  if (m.includes('shoulder') || m.includes('delt') || m.includes('أكتاف') || m.includes('كتف')) {
+    return { zone: 'shoulders', accent: '#a855f7', label: muscle || 'Shoulders' };
+  }
+  if (m.includes('bicep') || m.includes('tricep') || m.includes('forearm') || m.includes('arm') || m.includes('باي') || m.includes('تراي') || m.includes('ذراع') || m.includes('ساعد')) {
+    return { zone: 'arms', accent: '#f59e0b', label: muscle || 'Arms' };
+  }
+  if (m.includes('quad') || m.includes('hamstring') || m.includes('thigh') || m.includes('leg') || m.includes('أرجل') || m.includes('فخذ')) {
+    return { zone: 'legs', accent: '#3b82f6', label: muscle || 'Legs' };
+  }
+  if (m.includes('glute') || m.includes('hip') || m.includes('أرداف')) {
+    return { zone: 'glutes', accent: '#ec4899', label: muscle || 'Glutes' };
+  }
+  if (m.includes('ab') || m.includes('core') || m.includes('oblique') || m.includes('بطن')) {
+    return { zone: 'abs', accent: '#f97316', label: muscle || 'Core' };
+  }
+  if (m.includes('calf') || m.includes('calves') || m.includes('سمانة') || m.includes('بطة')) {
+    return { zone: 'calves', accent: '#06b6d4', label: muscle || 'Calves' };
+  }
+  if (m.includes('cardio') || m.includes('hiit') || m.includes('كارديو')) {
+    return { zone: 'cardio', accent: '#ef4444', label: muscle || 'Cardio' };
+  }
+  return { zone: 'general', accent: '#00d2ff', label: muscle || 'Full Body' };
+}
+
+/**
+ * Hevy/Strong-inspired sleek dark SVG anatomical fallback
+ * replaces generic stock photos with a consistent, glowing target-muscle silhouette.
+ */
+const AnatomicalMuscleFallback: React.FC<{ muscle?: string | null; alt: string; className?: string; style?: React.CSSProperties }> = ({
+  muscle,
+  alt,
+  className,
+  style,
+}) => {
+  const { zone, accent, label } = classifyMuscleZone(muscle);
+  const dim = 'rgba(148, 163, 184, 0.22)';
+  const lit = accent;
+
+  return (
+    <div
+      className={className}
+      title={alt}
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: `radial-gradient(circle at 50% 35%, ${accent}22 0%, #070b14 78%)`,
+        border: `1px solid ${accent}33`,
+        borderRadius: '14px',
+        overflow: 'hidden',
+        padding: '8px',
+        ...style,
+      }}
+    >
+      <svg
+        viewBox="0 0 120 140"
+        style={{ width: '72%', height: '78%', maxWidth: '100px', maxHeight: '115px', filter: `drop-shadow(0 0 8px ${accent}55)` }}
+        aria-hidden="true"
+      >
+        {/* Head */}
+        <circle cx="60" cy="17" r="10" fill={dim} />
+        {/* Shoulders */}
+        <ellipse cx="36" cy="36" rx="9" ry="7" fill={zone === 'shoulders' || zone === 'general' ? lit : dim} />
+        <ellipse cx="84" cy="36" rx="9" ry="7" fill={zone === 'shoulders' || zone === 'general' ? lit : dim} />
+        {/* Chest / Back Torso */}
+        <path
+          d="M42 32 Q60 28 78 32 L75 56 Q60 60 45 56 Z"
+          fill={zone === 'chest' || zone === 'back' || zone === 'cardio' || zone === 'general' ? lit : dim}
+        />
+        {/* Abs / Core */}
+        <rect x="47" y="59" width="26" height="22" rx="6" fill={zone === 'abs' || zone === 'cardio' ? lit : dim} />
+        {/* Arms */}
+        <rect x="23" y="42" width="10" height="34" rx="5" fill={zone === 'arms' ? lit : dim} />
+        <rect x="87" y="42" width="10" height="34" rx="5" fill={zone === 'arms' ? lit : dim} />
+        {/* Glutes / Hips */}
+        <rect x="44" y="83" width="32" height="10" rx="5" fill={zone === 'glutes' || zone === 'legs' ? lit : dim} />
+        {/* Quads / Hamstrings */}
+        <rect x="44" y="95" width="13" height="23" rx="5" fill={zone === 'legs' || zone === 'cardio' ? lit : dim} />
+        <rect x="63" y="95" width="13" height="23" rx="5" fill={zone === 'legs' || zone === 'cardio' ? lit : dim} />
+        {/* Calves */}
+        <rect x="46" y="120" width="9" height="16" rx="4" fill={zone === 'calves' || zone === 'legs' ? lit : dim} />
+        <rect x="65" y="120" width="9" height="16" rx="4" fill={zone === 'calves' || zone === 'legs' ? lit : dim} />
+      </svg>
+      <span
+        style={{
+          fontSize: '10px',
+          fontWeight: 800,
+          color: accent,
+          letterSpacing: '0.3px',
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          maxWidth: '92%',
+        }}
+      >
+        {label}
+      </span>
+    </div>
+  );
+};
 
 export const ExerciseImage: React.FC<ExerciseImageProps> = ({
   src,
@@ -140,8 +229,9 @@ export const ExerciseImage: React.FC<ExerciseImageProps> = ({
   autoAnimate = true,
   showBadge = false,
 }) => {
-  const [currentTier, setCurrentTier] = useState<1 | 2 | 3>(1);
+  const [failed, setFailed] = useState(false);
   const [activeFrame, setActiveFrame] = useState<0 | 1>(0);
+  const [isPaused, setIsPaused] = useState(false);
   const [frame0Loaded, setFrame0Loaded] = useState(false);
   const [frame1Loaded, setFrame1Loaded] = useState(false);
   const isMountedRef = useRef(true);
@@ -153,17 +243,17 @@ export const ExerciseImage: React.FC<ExerciseImageProps> = ({
     };
   }, []);
 
-  // Compute 2-Phase Frames from 0.jpg/1.jpg or name matching
+  // Compute 2-Phase Frames from 0.jpg/1.jpg or curated name matching (never Unsplash stock fallback)
   const { frame0, frame1 } = useMemo(() => {
     const cSrc = toCdnUrl(src);
     const cStep2 = toCdnUrl(step2);
 
-    if (cSrc && (cSrc.includes('/0.jpg') || cSrc.includes('/1.jpg'))) {
+    if (cSrc && !cSrc.includes('unsplash.com') && (cSrc.includes('/0.jpg') || cSrc.includes('/1.jpg'))) {
       const f0 = cSrc.includes('/1.jpg') ? cSrc.replace('/1.jpg', '/0.jpg') : cSrc;
       return { frame0: f0, frame1: f0.replace('/0.jpg', '/1.jpg') };
     }
 
-    if (cStep2 && cSrc && cStep2 !== cSrc) {
+    if (cStep2 && cSrc && cStep2 !== cSrc && !cSrc.includes('unsplash.com')) {
       return { frame0: cSrc, frame1: cStep2 };
     }
 
@@ -176,25 +266,33 @@ export const ExerciseImage: React.FC<ExerciseImageProps> = ({
       return { frame0: cSrc, frame1: null };
     }
 
-    return { frame0: cSrc || getMuscleFallback(muscle), frame1: null };
-  }, [src, step2, alt, muscle]);
+    return { frame0: '', frame1: null };
+  }, [src, step2, alt]);
+
+  // Reset error & load state when source changes
+  useEffect(() => {
+    setFailed(!frame0);
+    setFrame0Loaded(Boolean(frame0 && PRELOAD_CACHE.has(frame0)));
+    setFrame1Loaded(Boolean(frame1 && PRELOAD_CACHE.has(frame1)));
+    setActiveFrame(0);
+  }, [frame0, frame1]);
 
   // Preload frames in parallel with instant memory caching
   useEffect(() => {
-    if (frame0) {
-      if (PRELOAD_CACHE.has(frame0)) {
-        setFrame0Loaded(true);
-      } else {
-        const img0 = new Image();
-        img0.src = frame0;
-        img0.onload = () => {
-          PRELOAD_CACHE.add(frame0);
-          if (isMountedRef.current) setFrame0Loaded(true);
-        };
-      }
+    if (!frame0) return;
+
+    if (PRELOAD_CACHE.has(frame0)) {
+      setFrame0Loaded(true);
+    } else {
+      const img0 = new Image();
+      img0.src = frame0;
+      img0.onload = () => {
+        PRELOAD_CACHE.add(frame0);
+        if (isMountedRef.current) setFrame0Loaded(true);
+      };
     }
 
-    if (frame1 && currentTier === 1) {
+    if (frame1) {
       if (PRELOAD_CACHE.has(frame1)) {
         setFrame1Loaded(true);
       } else {
@@ -206,12 +304,11 @@ export const ExerciseImage: React.FC<ExerciseImageProps> = ({
         };
       }
     }
-  }, [frame0, frame1, currentTier]);
+  }, [frame0, frame1]);
 
-  // Smooth Motion Loop (1.2s cadence)
+  // Smooth Motion Loop (1.2s cadence) with pause support
   useEffect(() => {
-    if (!autoAnimate || !frame1 || frame1 === frame0 || currentTier !== 1) {
-      setActiveFrame(0);
+    if (!autoAnimate || isPaused || !frame1 || frame1 === frame0 || failed) {
       return;
     }
 
@@ -222,76 +319,14 @@ export const ExerciseImage: React.FC<ExerciseImageProps> = ({
     }, 1200);
 
     return () => clearInterval(interval);
-  }, [autoAnimate, frame0, frame1, currentTier]);
+  }, [autoAnimate, isPaused, frame0, frame1, failed]);
 
-  const fallbackUrl = getMuscleFallback(muscle);
-
-  const handleError = () => {
-    if (currentTier === 1) {
-      setCurrentTier(2); // Fallback to verified HD muscle photography
-    } else if (currentTier === 2) {
-      setCurrentTier(3); // Fallback to offline SVG card
-    }
-  };
-
-  // Tier 3: Offline / zero-network SVG Badge
-  if (currentTier === 3) {
-    return (
-      <div
-        className={className}
-        style={{
-          width: '100%',
-          height: '100%',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          background: 'linear-gradient(135deg, rgba(0, 210, 255, 0.12), rgba(124, 58, 237, 0.18))',
-          border: '1px solid rgba(0, 210, 255, 0.25)',
-          borderRadius: '16px',
-          color: 'var(--primary)',
-          gap: '8px',
-          padding: '12px',
-          ...style,
-        }}
-        title={alt}
-      >
-        <Dumbbell size={28} />
-        <span style={{ fontSize: '11px', fontWeight: 'bold', color: '#fff', textAlign: 'center', lineHeight: 1.1 }}>
-          {muscle || 'BeastMode Exercise'}
-        </span>
-      </div>
-    );
+  // Sleek Hevy-style SVG Muscle Anatomy fallback whenever image is missing or 404
+  if (failed || !frame0) {
+    return <AnatomicalMuscleFallback muscle={muscle} alt={alt} className={className} style={style} />;
   }
 
-  // Tier 2: Muscle Photography Fallback
-  if (currentTier === 2) {
-    return (
-      <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', borderRadius: '14px', ...style }}>
-        <img
-          src={fallbackUrl}
-          alt={alt}
-          className={className}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={handleError}
-          style={{
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            transition: 'transform 0.3s ease',
-          }}
-        />
-        <div style={{ position: 'absolute', bottom: '6px', left: '6px', background: 'rgba(0,0,0,0.65)', backdropFilter: 'blur(4px)', padding: '2px 8px', borderRadius: '6px', fontSize: '9px', color: '#94a3b8', fontWeight: 'bold' }}>
-          {muscle || 'Exercise'}
-        </div>
-      </div>
-    );
-  }
-
-  const isVideo = frame0 && (frame0.endsWith('.mp4') || frame0.endsWith('.webm') || frame0.includes('/videos/'));
-
-  // Tier 1: High-Performance Animated Video Loop
+  const isVideo = frame0.endsWith('.mp4') || frame0.endsWith('.webm') || frame0.includes('/videos/');
   if (isVideo) {
     return (
       <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', background: '#060a16', borderRadius: '14px', ...style }}>
@@ -301,24 +336,19 @@ export const ExerciseImage: React.FC<ExerciseImageProps> = ({
           loop
           muted
           playsInline
-          onError={handleError}
+          onError={() => setFailed(true)}
           className={className}
-          style={{
-            width: '100%',
-            height: '100%',
-            objectFit: 'contain',
-          }}
+          style={{ width: '100%', height: '100%', objectFit: 'contain' }}
         />
       </div>
     );
   }
 
-  const isGif = frame0 && (frame0.includes('.gif') || frame0.includes('.webp'));
+  const isGif = frame0.includes('.gif') || frame0.includes('.webp');
 
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', background: '#060a16', borderRadius: '14px', ...style }}>
-      {/* Sleek Skeleton Shimmer until loaded */}
-      {!frame0Loaded && currentTier === 1 && (
+      {!frame0Loaded && (
         <div
           style={{
             position: 'absolute',
@@ -331,17 +361,17 @@ export const ExerciseImage: React.FC<ExerciseImageProps> = ({
             justifyContent: 'center',
           }}
         >
-          <Dumbbell size={24} style={{ opacity: 0.25, color: '#00d2ff' }} />
+          <Dumbbell size={22} style={{ opacity: 0.25, color: '#00d2ff' }} />
         </div>
       )}
 
-      {/* Frame 0: Starting Motion Position */}
+      {/* Frame 0: Starting Position */}
       <img
         src={frame0}
         alt={alt}
         className={className}
         referrerPolicy="no-referrer"
-        onError={handleError}
+        onError={() => setFailed(true)}
         onLoad={() => setFrame0Loaded(true)}
         style={{
           position: 'absolute',
@@ -350,12 +380,12 @@ export const ExerciseImage: React.FC<ExerciseImageProps> = ({
           height: '100%',
           objectFit: 'contain',
           opacity: activeFrame === 0 || !frame1 || isGif ? 1 : 0,
-          transform: activeFrame === 0 ? 'scale(1)' : 'scale(0.98)',
+          transform: activeFrame === 0 ? 'scale(1)' : 'scale(0.985)',
           transition: isGif ? 'none' : 'opacity 0.35s ease-in-out, transform 0.35s ease-in-out',
         }}
       />
 
-      {/* Frame 1: Peak Muscle Contraction (Smooth Crossfade Morph) */}
+      {/* Frame 1: Peak Contraction */}
       {frame1 && !isGif && (
         <img
           src={frame1}
@@ -370,59 +400,45 @@ export const ExerciseImage: React.FC<ExerciseImageProps> = ({
             height: '100%',
             objectFit: 'contain',
             opacity: activeFrame === 1 && frame1Loaded ? 1 : 0,
-            transform: activeFrame === 1 ? 'scale(1.02)' : 'scale(1)',
-            filter: activeFrame === 1 ? 'drop-shadow(0 0 10px rgba(0, 210, 255, 0.3))' : 'none',
-            transition: 'opacity 0.35s ease-in-out, transform 0.35s ease-in-out, filter 0.35s ease',
+            transform: activeFrame === 1 ? 'scale(1.015)' : 'scale(1)',
+            transition: 'opacity 0.35s ease-in-out, transform 0.35s ease-in-out',
           }}
         />
       )}
 
-      {/* Dynamic Phase Indicator Badge (START -> PEAK 🔥) */}
-      {showBadge && frame1 && !isGif && autoAnimate && (
-        <span
+      {/* Clean Interactive 2-Phase Step Indicator (1 ● — ○ 2) */}
+      {showBadge && frame1 && !isGif && frame1Loaded && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsPaused((p) => !p);
+          }}
+          title={isPaused ? 'Resume motion' : 'Pause motion'}
           style={{
             position: 'absolute',
-            top: '8px',
-            right: '8px',
-            background: activeFrame === 0 ? 'rgba(0, 210, 255, 0.25)' : 'rgba(245, 158, 11, 0.25)',
-            border: activeFrame === 0 ? '1px solid rgba(0, 210, 255, 0.6)' : '1px solid rgba(245, 158, 11, 0.7)',
-            color: activeFrame === 0 ? '#00d2ff' : '#f59e0b',
-            fontSize: '9.5px',
-            fontWeight: '900',
-            padding: '3px 8px',
-            borderRadius: '8px',
+            bottom: '8px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            background: 'rgba(5, 7, 16, 0.78)',
+            border: '1px solid rgba(255, 255, 255, 0.16)',
+            color: '#fff',
+            fontSize: '10px',
+            fontWeight: 800,
+            padding: '4px 10px',
+            borderRadius: '999px',
             backdropFilter: 'blur(8px)',
-            pointerEvents: 'none',
-            letterSpacing: '0.5px',
-            boxShadow: activeFrame === 1 ? '0 0 12px rgba(245, 158, 11, 0.4)' : 'none',
-            transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)',
+            cursor: 'pointer',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '6px',
           }}
         >
-          {activeFrame === 0 ? '1. START' : '2. PEAK CONTRACTION 🔥'}
-        </span>
-      )}
-
-      {/* 60 FPS Badge for Animated Loops */}
-      {showBadge && isGif && (
-        <span
-          style={{
-            position: 'absolute',
-            top: '8px',
-            right: '8px',
-            background: 'rgba(0, 210, 255, 0.25)',
-            border: '1px solid rgba(0, 210, 255, 0.5)',
-            color: '#00d2ff',
-            fontSize: '9px',
-            fontWeight: '900',
-            padding: '2px 7px',
-            borderRadius: '6px',
-            backdropFilter: 'blur(6px)',
-            pointerEvents: 'none',
-            letterSpacing: '0.5px',
-          }}
-        >
-          HD MOTION ⚡
-        </span>
+          {isPaused ? <Play size={10} color="#10b981" /> : <Pause size={10} color="#00d2ff" />}
+          <span style={{ color: activeFrame === 0 ? '#00d2ff' : '#64748b' }}>1 ●</span>
+          <span style={{ color: '#475569' }}>—</span>
+          <span style={{ color: activeFrame === 1 ? '#10b981' : '#64748b' }}>● 2</span>
+        </button>
       )}
     </div>
   );
