@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { api, flushSyncBeforeLogout, registerOfflineSyncListeners } from './services/api';
-import { mergeActivePlanByTimestamp, mergeProfilesByTimestamp } from './utils/syncEngine';
+import { mergeActivePlanByTimestamp, mergeProfilesByTimestamp, mergeWeightLogs } from './utils/syncEngine';
 import { supabase } from './services/supabase';
 import { ThemeToggle } from './components/ThemeToggle';
 import { Dumbbell, Calendar, BookOpen, TrendingUp, User, LogOut, Globe } from 'lucide-react';
@@ -197,6 +197,23 @@ function App() {
             if (bestPlan) {
               cacheStore.set('active_plan', bestPlan);
             }
+          }
+        } catch {}
+      }
+
+      if (sessionUser.user_metadata?.beast_weight_logs) {
+        try {
+          const metaWeights = typeof sessionUser.user_metadata.beast_weight_logs === 'string'
+            ? JSON.parse(sessionUser.user_metadata.beast_weight_logs)
+            : sessionUser.user_metadata.beast_weight_logs;
+          if (Array.isArray(metaWeights) && metaWeights.length > 0) {
+            const curStats: any = cacheStore.get('user_stats') || {};
+            const mergedWeights = mergeWeightLogs(curStats.weightHistory, metaWeights);
+            cacheStore.set('user_stats', {
+              ...curStats,
+              currentWeight: mergedWeights[0]?.weight ?? curStats.currentWeight,
+              weightHistory: mergedWeights,
+            });
           }
         } catch {}
       }

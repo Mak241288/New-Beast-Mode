@@ -737,6 +737,24 @@ export async function syncUserDataFromCloud(): Promise<boolean> {
       if (act) cacheStore.set('active_plan', act);
     }
 
+    // Restore weight history from Supabase Auth metadata (24/7 zero cold-start)
+    if (user.user_metadata?.beast_weight_logs) {
+      try {
+        const metaWeights = typeof user.user_metadata.beast_weight_logs === 'string'
+          ? JSON.parse(user.user_metadata.beast_weight_logs)
+          : user.user_metadata.beast_weight_logs;
+        if (Array.isArray(metaWeights) && metaWeights.length > 0) {
+          const curStats: any = cacheStore.get('user_stats') || {};
+          const mergedWeights = mergeWeightLogs(curStats.weightHistory, metaWeights);
+          cacheStore.set('user_stats', {
+            ...curStats,
+            currentWeight: mergedWeights[0]?.weight ?? curStats.currentWeight,
+            weightHistory: mergedWeights,
+          });
+        }
+      } catch {}
+    }
+
     // Restore theme preferences across devices if present
     const cloudPrefs = user.user_metadata?.beast_prefs;
     if (cloudPrefs && typeof cloudPrefs === 'object') {
@@ -2093,32 +2111,47 @@ export const api = {
       return backendStats;
     }
 
-    // 2. Safe local computation fallback (No broken raw Supabase queries)
+    // 2. Real local & Supabase metadata computation (Zero fake mock stats)
     const profile: any = cacheStore.get('user_profile') || {};
     const activePlan: any = cacheStore.get('active_plan') || await planService.getActive();
-    const cachedStats: any = cacheStore.get('user_stats');
+    const cachedStats: any = cacheStore.get('user_stats') || {};
 
-    if (cachedStats && typeof cachedStats === 'object') {
-      return cachedStats;
-    }
+    let cloudWeightLogs: any[] = [];
+    try {
+      const user = await getCurrentUser();
+      const rawWeights = user?.user_metadata?.beast_weight_logs;
+      if (rawWeights) {
+        cloudWeightLogs = typeof rawWeights === 'string' ? JSON.parse(rawWeights) : rawWeights;
+      }
+    } catch {}
 
-    const totalDays = activePlan?.dayWorkouts?.length || 4;
-    const totalExercises = activePlan?.dayWorkouts?.reduce((acc: number, d: any) => acc + (d.exercises?.length || 0), 0) || 18;
+    const weightHistory = mergeWeightLogs(cachedStats.weightHistory, cloudWeightLogs);
+
+    let localWorkoutDates: string[] = [];
+    try {
+      const rawDates = localStorage.getItem('beast_completed_workout_dates');
+      localWorkoutDates = rawDates ? JSON.parse(rawDates) : [];
+    } catch {}
+
+    const totalDays = activePlan?.dayWorkouts?.length || 0;
+    const totalExercises = activePlan?.dayWorkouts?.reduce((acc: number, d: any) => acc + (d.exercises?.length || 0), 0) || 0;
+    const completedWorkouts = cachedStats.completedWorkouts ?? cachedStats.totalWorkoutsCompleted ?? localWorkoutDates.length ?? 0;
 
     return {
-      completedWorkouts: 12,
-      totalVolumeKg: 48500,
-      adherenceRate: 92.4,
+      ...cachedStats,
+      completedWorkouts,
+      totalWorkoutsCompleted: cachedStats.totalWorkoutsCompleted ?? completedWorkouts,
+      totalVolumeKg: cachedStats.totalVolumeKg ?? 0,
+      adherenceRate: cachedStats.adherenceRate ?? 0,
       totalDays,
       totalExercises,
-      currentWeight: profile.currentWeight || 78.5,
-      targetWeight: profile.targetWeight || 82.0,
-      streakDays: 5,
-      recentLogs: [
-        { date: '2026-08-16', workout: 'Push Day', volume: 14200, duration: '52 min' },
-        { date: '2026-08-14', workout: 'Pull Day', volume: 16800, duration: '58 min' },
-        { date: '2026-08-12', workout: 'Legs Day', volume: 17500, duration: '64 min' },
-      ],
+      currentWeight: profile.currentWeight ?? weightHistory[0]?.weight ?? null,
+      targetWeight: profile.targetWeight ?? null,
+      streakDays: cachedStats.streakDays ?? cachedStats.currentStreak ?? (completedWorkouts > 0 ? 1 : 0),
+      currentStreak: cachedStats.currentStreak ?? cachedStats.streakDays ?? (completedWorkouts > 0 ? 1 : 0),
+      weightHistory,
+      recentLogs: Array.isArray(cachedStats.recentLogs) ? cachedStats.recentLogs : [],
+      workoutLogs: Array.isArray(cachedStats.workoutLogs) ? cachedStats.workoutLogs : [],
     };
   },
 
@@ -2161,26 +2194,58 @@ export const api = {
       history.unshift(logEntry);
     }
 
+    const mergedHistory = mergeWeightLogs(history, null);
     cacheStore.set('user_stats', {
       ...userStats,
       currentWeight: weightNum,
-      weightHistory: history,
+      weightHistory: mergedHistory,
     });
+
+    markSyncPending('profile');
+    markSyncPending('stats');
+    emitSyncStatus(isBrowserOffline() ? 'offline' : 'syncing');
+
+    // 2. Persist immediately to Direct Supabase (24/7) + Backend Proxy in parallel
+    const compactWeightLogs = mergedHistory.slice(0, 30).map((entry) => ({
+      weight: entry.weight,
+      date: entry.date,
+      ...(entry.notes ? { notes: String(entry.notes).slice(0, 80) } : {}),
+    }));
+
+    const [profileSaved, weightsMetaSaved, backendRes] = await Promise.all([
+      persistProfileDirectlyToSupabase(updatedProfile).catch(() => false),
+      (async () => {
+        if (isBrowserOffline()) return false;
+        try {
+          const { error } = await supabase.auth.updateUser({
+            data: { beast_weight_logs: compactWeightLogs },
+          });
+          return !error;
+        } catch {
+          return false;
+        }
+      })(),
+      fetchBackendApi('/stats/weight-log', {
+        method: 'POST',
+        body: JSON.stringify({
+          weight: weightNum,
+          notes: weightData.notes,
+          date: weightData.date,
+        }),
+      }).catch(() => null),
+    ]);
+
+    const backendSaved = Boolean(backendRes && !backendRes.error);
+    if (profileSaved || weightsMetaSaved || backendSaved) {
+      clearSyncPending(['profile', 'stats']);
+    } else {
+      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending');
+    }
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('beast_profile_updated', { detail: updatedProfile }));
       window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
     }
-
-    // 2. Granular API Call in background (Fast & Light)
-    fetchBackendApi('/stats/weight-log', {
-      method: 'POST',
-      body: JSON.stringify({
-        weight: weightNum,
-        notes: weightData.notes,
-        date: weightData.date,
-      }),
-    }).catch(() => {});
 
     return {
       success: true,
