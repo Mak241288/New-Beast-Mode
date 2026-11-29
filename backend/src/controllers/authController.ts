@@ -517,13 +517,30 @@ export const updateProfile = async (req: AuthRequest, res: Response): Promise<vo
       }
       return undefined;
     };
+    const sanitizeFieldInt = (f: unknown): number | null | undefined => {
+      const n = sanitizeFieldNumber(f);
+      if (typeof n === 'number' && Number.isFinite(n)) return Math.round(n);
+      return n;
+    };
+    const sanitizeFieldDate = (f: unknown): Date | null | undefined => {
+      if (f === null || f === '') return null;
+      if (typeof f === 'string' || f instanceof Date) {
+        const d = new Date(f);
+        return !isNaN(d.getTime()) ? d : undefined;
+      }
+      return undefined;
+    };
+
+    const parsedBirthDate = birthDate !== undefined ? sanitizeFieldDate(birthDate) : undefined;
+    const parsedAge = age !== undefined ? sanitizeFieldInt(age) : undefined;
+    const parsedDaysPerWeek = daysPerWeek !== undefined ? sanitizeFieldInt(daysPerWeek) : undefined;
 
     const updatedUser = await (prisma as any).user.update({
       where: { id: userId },
       data: {
         name: name !== undefined ? sanitizeFieldString(name) : oldUser.name,
         gender: gender !== undefined ? sanitizeFieldString(gender) : oldUser.gender,
-        birthDate: birthDate !== undefined ? (birthDate && typeof birthDate === 'string' ? new Date(birthDate) : null) : oldUser.birthDate,
+        birthDate: parsedBirthDate !== undefined ? parsedBirthDate : oldUser.birthDate,
         height: height !== undefined ? sanitizeFieldNumber(height) : oldUser.height,
         currentWeight: parsedWeight !== null ? parsedWeight : oldUser.currentWeight,
         targetWeight: targetWeight !== undefined ? sanitizeFieldNumber(targetWeight) : oldUser.targetWeight,
@@ -533,8 +550,8 @@ export const updateProfile = async (req: AuthRequest, res: Response): Promise<vo
         fitnessGoal: fitnessGoal !== undefined ? sanitizeFieldString(fitnessGoal) : oldUser.fitnessGoal,
         fitnessLevel: fitnessLevel !== undefined ? sanitizeFieldString(fitnessLevel) : oldUser.fitnessLevel,
         equipment: equipment !== undefined ? (Array.isArray(equipment) ? equipment.filter((e) => typeof e === 'string').join(',') : sanitizeFieldString(equipment)) : oldUser.equipment,
-        age: age !== undefined ? (sanitizeFieldNumber(age) !== undefined ? Math.round(sanitizeFieldNumber(age)!) : null) : oldUser.age,
-        daysPerWeek: daysPerWeek !== undefined ? (sanitizeFieldNumber(daysPerWeek) !== undefined ? Math.round(sanitizeFieldNumber(daysPerWeek)!) : null) : oldUser.daysPerWeek,
+        age: parsedAge !== undefined ? parsedAge : oldUser.age,
+        daysPerWeek: parsedDaysPerWeek !== undefined ? parsedDaysPerWeek : oldUser.daysPerWeek,
         workoutReminder: workoutReminder !== undefined ? Boolean(workoutReminder) : oldUser.workoutReminder,
         reminderTime: reminderTime !== undefined ? sanitizeFieldString(reminderTime) : oldUser.reminderTime,
         onboardingCompleted: onboardingCompleted !== undefined ? Boolean(onboardingCompleted) : oldUser.onboardingCompleted,
@@ -588,6 +605,10 @@ export const updateProfile = async (req: AuthRequest, res: Response): Promise<vo
         equipment: updatedUser.equipment,
         age: updatedUser.age,
         daysPerWeek: updatedUser.daysPerWeek,
+        workoutReminder: updatedUser.workoutReminder,
+        reminderTime: updatedUser.reminderTime,
+        onboardingCompleted: updatedUser.onboardingCompleted,
+        updatedAt: updatedUser.updatedAt,
         isGoogleLinked: updatedUser.isGoogleLinked,
         googleEmail: updatedUser.googleEmail,
         googleId: updatedUser.googleId,

@@ -8,7 +8,6 @@ import { enrichParsedPlanWithCatalog, matchExerciseWithSuggestions } from '../ut
 import {
   buildCloudProfileSnapshot,
   clearSyncPending,
-  compactPlanForCloudMeta,
   emitSyncStatus,
   getPendingSyncEntities,
   hasPendingSync,
@@ -113,36 +112,61 @@ export const getAuthHeaders = async (): Promise<HeadersInit> => {
 };
 
 export const API_BASE_URL = (import.meta.env.VITE_API_URL || 'https://new-beast-mode.onrender.com').replace(/\/+$/, '');
+let lastBackendError: string | null = null;
 
-// Universal resilient backend API client directly connecting to Backend API
+export function getLastBackendError(): string | null {
+  return lastBackendError;
+}
+
+// Universal resilient backend API client with automatic same-origin /api fallback on deployed hosts
 export async function fetchBackendApi(endpoint: string, options: RequestInit = {}): Promise<any> {
-  try {
-    const authHeaders = await getAuthHeaders();
-    const headers: Record<string, string> = {
-      ...(authHeaders as Record<string, string>),
-      ...((options.headers as Record<string, string>) || {}),
-    };
+  const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const authHeaders = await getAuthHeaders();
+  const headers: Record<string, string> = {
+    ...(authHeaders as Record<string, string>),
+    ...((options.headers as Record<string, string>) || {}),
+  };
 
-    const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-    const url = `${API_BASE_URL}/api${cleanEndpoint}`;
+  const candidateUrls: string[] = [`${API_BASE_URL}/api${cleanEndpoint}`];
+  // On deployed HTTPS domains (e.g. fit.mkhateeb.com), Vercel rewrites /api/* -> Render.
+  // If direct cross-origin Render fetch is blocked by network/ISP/adblocker, fall back to same-origin /api/*.
+  if (
+    typeof window !== 'undefined' &&
+    window.location?.origin &&
+    !window.location.hostname.includes('localhost') &&
+    !window.location.hostname.includes('127.0.0.1') &&
+    !API_BASE_URL.startsWith(window.location.origin)
+  ) {
+    candidateUrls.push(`/api${cleanEndpoint}`);
+  }
 
-    const res = await fetch(url, {
-      credentials: 'omit', // 👈 Prevents oversized cookies from being sent, eliminating HTTP 494
-      ...options,
-      headers,
-    });
+  for (let i = 0; i < candidateUrls.length; i++) {
+    const url = candidateUrls[i];
+    try {
+      const res = await fetch(url, {
+        credentials: 'omit', // 👈 Prevents oversized cookies from being sent, eliminating HTTP 494
+        ...options,
+        headers,
+      });
 
-    if (!res.ok) {
-      if (res.status === 401 && typeof window !== 'undefined' && cleanEndpoint.startsWith('/auth')) {
-        window.dispatchEvent(new CustomEvent('beast_auth_unauthorized'));
+      if (!res.ok) {
+        lastBackendError = `API HTTP ${res.status}`;
+        if (res.status === 401 && typeof window !== 'undefined' && cleanEndpoint.startsWith('/auth')) {
+          window.dispatchEvent(new CustomEvent('beast_auth_unauthorized'));
+        }
+        return null;
       }
+
+      lastBackendError = null;
+      return await res.json();
+    } catch (err: any) {
+      lastBackendError = err?.message ? `API: ${err.message}` : 'API network error';
+      // Retry next candidate (same-origin /api proxy) if available
+      if (i < candidateUrls.length - 1) continue;
       return null;
     }
-
-    return await res.json();
-  } catch {
-    return null;
   }
+  return null;
 }
 
 // ==========================================
@@ -403,24 +427,17 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
 
     const backendSucceeded = Boolean(res && !res.error);
 
-    // 2. Zero Cold-Start Direct Supabase Persistence (SINGLE consolidated call — avoids 429 rate-limit!)
+    // 2. Zero Cold-Start Direct Supabase Persistence (SINGLE compact call — NEVER store full workout plans inside JWT!)
     let directSupabaseSucceeded = false;
     let directSyncError: string | undefined;
     const pending = getPendingSyncEntities();
     if (!backendSucceeded || pending.includes('profile') || pending.includes('plan') || pending.includes('prefs') || immediate) {
       const extraMeta: Record<string, any> = {
         beast_prefs: { theme: currentTheme, colorTheme: currentColorTheme, updatedAt: new Date().toISOString() },
+        // Once Backend PostgreSQL has safely persisted the full plan & weight history, purge legacy bulky keys
+        // from Supabase user_metadata so JWT Authorization headers stay <1.5KB and never trigger Cloudflare/HTTP2 resets.
+        ...(backendSucceeded ? { beast_active_plan: null, beast_weight_logs: null } : {}),
       };
-
-      const compactPlan = compactPlanForCloudMeta(finalActivePlan as Record<string, any>);
-      if (compactPlan) {
-        try {
-          const serializedPlan = JSON.stringify(compactPlan);
-          if (serializedPlan.length < 14000) {
-            extraMeta.beast_active_plan = serializedPlan;
-          }
-        } catch {}
-      }
 
       if (userProfile) {
         const directRes = await persistProfileDirectlyToSupabase(userProfile as Record<string, any>, extraMeta);
@@ -444,7 +461,8 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
       clearSyncPending();
     } else {
       lastPushFailureTimestamp = Date.now();
-      emitSyncStatus('pending', directSyncError);
+      const combinedError = [directSyncError, lastBackendError].filter(Boolean).join(' | ') || 'Cloud sync failed';
+      emitSyncStatus('pending', combinedError);
     }
 
     // Dirty Checking: Skip realtime broadcast only if debounce mode and data hasn't changed
@@ -670,11 +688,12 @@ export async function syncEverything(force = false): Promise<boolean> {
   try {
     await pushUserDataToCloud(force);
     await syncUserDataFromCloud();
-    if (typeof window !== 'undefined') {
+    const stillPending = hasPendingSync();
+    if (!stillPending && typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('beast_sync_status', { detail: { status: 'synced', timestamp: Date.now() } }));
       window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
     }
-    return true;
+    return !stillPending;
   } catch (err: any) {
     console.warn('[FullSync] syncEverything error:', err);
     if (typeof window !== 'undefined') {
@@ -1424,7 +1443,8 @@ export const api = {
     if (supabaseRes.saved || backendSaved) {
       clearSyncPending(['profile']);
     } else {
-      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending', supabaseRes.error);
+      const combinedError = [supabaseRes.error, lastBackendError].filter(Boolean).join(' | ') || 'Cloud sync failed';
+      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending', combinedError);
     }
 
     // Broadcast Realtime update cleanly without spamming duplicate updateUser calls

@@ -1,8 +1,14 @@
 import assert from 'assert';
 import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
 import mongoSanitize from 'mongo-sanitize';
 import { exerciseCatalog } from '../services/exerciseCatalogService';
 import { validatePayload, AUTH_SCHEMAS } from '../middleware/validate';
+import {
+  buildKeyMapFromJwks,
+  resolveSupabaseJwksUrl,
+  verifySupabaseJwt,
+} from '../middleware/auth';
 
 async function runAllBackendTests() {
   console.log('=== BeastMode Backend Security & Integrity Test Suite ===\n');
@@ -70,6 +76,55 @@ async function runAllBackendTests() {
     assert.strictEqual(goodWeight.valid, true, 'Valid weight log must pass');
 
     console.log('[PASS] 5. API Request Schema Validation (Auth & WeightLog)');
+    passed++;
+  }
+
+  // 6. Supabase ES256 Asymmetric JWKS JWT Verification & URL Resolution
+  {
+    assert.strictEqual(
+      resolveSupabaseJwksUrl({
+        DATABASE_URL: 'postgresql://postgres.dqvvylgrxaztyaxskzby:pass@aws-0-eu-central-1.pooler.supabase.com:6543/postgres',
+      } as NodeJS.ProcessEnv),
+      'https://dqvvylgrxaztyaxskzby.supabase.co/auth/v1/.well-known/jwks.json',
+      'Should auto-derive Supabase JWKS URL from pooler DATABASE_URL'
+    );
+    assert.strictEqual(
+      resolveSupabaseJwksUrl({
+        SUPABASE_URL: 'https://exampleproj.supabase.co/',
+      } as NodeJS.ProcessEnv),
+      'https://exampleproj.supabase.co/auth/v1/.well-known/jwks.json',
+      'Should derive Supabase JWKS URL from SUPABASE_URL'
+    );
+
+    // Generate real EC P-256 keypair matching Supabase ES256 JWKS format
+    const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const pubJwk = {
+      ...(publicKey.export({ format: 'jwk' }) as crypto.JsonWebKey),
+      kid: '1ecd58e6-f0a1-485d-ae7f-bc0583228212',
+      alg: 'ES256',
+      use: 'sig',
+    };
+    const keyMap = buildKeyMapFromJwks([pubJwk]);
+
+    const validToken = jwt.sign(
+      { sub: 'user-uuid-123', email: 'athlete@fit.mkhateeb.com', user_metadata: { name: 'Mohammad' } },
+      privateKey,
+      { algorithm: 'ES256', keyid: '1ecd58e6-f0a1-485d-ae7f-bc0583228212', expiresIn: '1h' }
+    );
+    const verified = await verifySupabaseJwt(validToken, keyMap);
+    assert.ok(verified && verified.email === 'athlete@fit.mkhateeb.com', 'Valid ES256 Supabase token must verify');
+
+    // Forged token signed with a different EC keypair must be rejected
+    const { privateKey: attackerKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const forgedToken = jwt.sign(
+      { sub: 'attacker', email: 'athlete@fit.mkhateeb.com' },
+      attackerKey,
+      { algorithm: 'ES256', keyid: '1ecd58e6-f0a1-485d-ae7f-bc0583228212', expiresIn: '1h' }
+    );
+    const rejected = await verifySupabaseJwt(forgedToken, keyMap);
+    assert.strictEqual(rejected, null, 'Forged ES256 token signed with wrong private key must be rejected');
+
+    console.log('[PASS] 6. Supabase ES256 Asymmetric JWKS Verification & Spoof Rejection');
     passed++;
   }
 

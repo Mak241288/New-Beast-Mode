@@ -480,6 +480,7 @@ function App() {
         } else if (token && !token.startsWith('bm_google_') && !token.startsWith('bm_guest_')) {
           // Verify whether stored token is a valid Express Backend JWT (e.g., OTP or Google backend login)
           const backendProfile = await api.getProfile(true).catch(() => null);
+          const cachedLocalProf: any = cacheStore.get('user_profile');
           if (backendProfile && backendProfile.email && backendProfile.email !== 'athlete@beastmode.ai') {
             hasValidSession = true;
             setUser({ id: backendProfile.id || 'backend_user', email: backendProfile.email, user_metadata: { name: backendProfile.name } });
@@ -487,6 +488,10 @@ function App() {
               api.syncUserDataFromCloud().catch(() => {}),
               new Promise((resolve) => setTimeout(resolve, 3000)),
             ]);
+          } else if (cachedLocalProf?.email && cachedLocalProf.email !== 'athlete@beastmode.ai') {
+            // Transient network / cold-start glitch on refresh: preserve local profile & session instead of wiping cache!
+            hasValidSession = true;
+            setUser({ id: cachedLocalProf.id || 'cached_user', email: cachedLocalProf.email, user_metadata: { name: cachedLocalProf.name } });
           }
         }
       }

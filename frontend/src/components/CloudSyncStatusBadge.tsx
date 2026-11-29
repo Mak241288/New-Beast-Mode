@@ -72,10 +72,10 @@ export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang
           showSyncNotification(isEn ? '⚡ All your workout plans, stats & profile synced successfully!' : '⚡ تمت مزامنة كافة بياناتك وجداولك وإحصائياتك بنجاح!');
         }
       } else {
-        setSyncState(!navigator.onLine ? 'offline' : 'offline');
+        setSyncState(!navigator.onLine ? 'offline' : 'pending');
       }
     } catch {
-      setSyncState('offline');
+      setSyncState(!navigator.onLine ? 'offline' : 'pending');
     }
   };
 
