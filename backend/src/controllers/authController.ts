@@ -198,6 +198,7 @@ export const getProfile = async (req: AuthRequest, res: Response): Promise<void>
         workoutReminder: true,
         reminderTime: true,
         createdAt: true,
+        updatedAt: true,
         onboardingCompleted: true,
         isGoogleLinked: true,
         googleEmail: true,

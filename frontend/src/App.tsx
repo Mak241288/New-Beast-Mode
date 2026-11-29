@@ -329,6 +329,25 @@ function App() {
           });
         }
       } else if (event === 'SIGNED_OUT') {
+        // Never wipe local data if user is actively on Guest mode or a valid Backend JWT session
+        const activeLocalToken = (() => {
+          try {
+            return localStorage.getItem('token') || '';
+          } catch {
+            return '';
+          }
+        })();
+        const isGuestActive =
+          activeLocalToken.startsWith('bm_guest_') ||
+          (() => {
+            try {
+              return localStorage.getItem('bm_is_guest') === 'true';
+            } catch {
+              return false;
+            }
+          })();
+        if (isGuestActive) return;
+
         setToken(null);
         setUser(null);
         try {
@@ -450,10 +469,30 @@ function App() {
     }
 
     try {
-      // Validate session with Supabase
+      // 1. Validate session with Supabase OR valid Backend JWT (never wipe on refresh for backend JWT / offline!)
       const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError || !session?.access_token) {
-        // Stale or invalid session
+      let hasValidSession = Boolean(!sessionError && session?.access_token);
+
+      if (!hasValidSession) {
+        const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+        if (isOffline && cacheStore.get('user_profile')) {
+          hasValidSession = true;
+        } else if (token && !token.startsWith('bm_google_') && !token.startsWith('bm_guest_')) {
+          // Verify whether stored token is a valid Express Backend JWT (e.g., OTP or Google backend login)
+          const backendProfile = await api.getProfile(true).catch(() => null);
+          if (backendProfile && backendProfile.email && backendProfile.email !== 'athlete@beastmode.ai') {
+            hasValidSession = true;
+            setUser({ id: backendProfile.id || 'backend_user', email: backendProfile.email, user_metadata: { name: backendProfile.name } });
+            await Promise.race([
+              api.syncUserDataFromCloud().catch(() => {}),
+              new Promise((resolve) => setTimeout(resolve, 3000)),
+            ]);
+          }
+        }
+      }
+
+      if (!hasValidSession) {
+        // Truly stale or invalid session — log out cleanly
         await handleLogout();
         return;
       }

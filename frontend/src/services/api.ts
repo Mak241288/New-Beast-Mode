@@ -335,7 +335,12 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
 
   try {
     const user = await getCurrentUser();
-    if (!user) {
+    const hasBackendJwt = Boolean(
+      !isGuestModeActive() &&
+        typeof localStorage !== 'undefined' &&
+        sanitizeToken(localStorage.getItem('token'))
+    );
+    if (!user && !hasBackendJwt) {
       if (isGuestModeActive()) {
         clearSyncPending();
       } else {
@@ -362,14 +367,14 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
     // Safe Plan Preservation: Never overwrite existing cloud plans with empty local cache
     let cloudPlanHistory: any = null;
     let cloudActivePlan: any = null;
-    if (user.user_metadata?.beast_plan_history) {
+    if (user?.user_metadata?.beast_plan_history) {
       try {
         cloudPlanHistory = typeof user.user_metadata.beast_plan_history === 'string'
           ? JSON.parse(user.user_metadata.beast_plan_history)
           : user.user_metadata.beast_plan_history;
       } catch {}
     }
-    if (user.user_metadata?.beast_active_plan) {
+    if (user?.user_metadata?.beast_active_plan) {
       try {
         cloudActivePlan = typeof user.user_metadata.beast_active_plan === 'string'
           ? JSON.parse(user.user_metadata.beast_active_plan)
@@ -459,7 +464,7 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
     lastSyncedHash = currentHash;
 
     // Realtime WebSocket Broadcast (Zero polling)
-    if (typeof realtimeChannel !== 'undefined' && realtimeChannel && user.id) {
+    if (typeof realtimeChannel !== 'undefined' && realtimeChannel && user?.id) {
       try {
         await realtimeChannel.send({
           type: 'broadcast',
@@ -684,7 +689,12 @@ export async function syncEverything(force = false): Promise<boolean> {
 export async function syncUserDataFromCloud(): Promise<boolean> {
   try {
     const user = await getCurrentUser();
-    if (!user) return false;
+    const hasBackendJwt = Boolean(
+      !isGuestModeActive() &&
+        typeof localStorage !== 'undefined' &&
+        sanitizeToken(localStorage.getItem('token'))
+    );
+    if (!user && !hasBackendJwt) return false;
 
     // 1. Pull Unified Snapshot from Backend Database (/api/sync/full-pull)
     try {
@@ -722,7 +732,14 @@ export async function syncUserDataFromCloud(): Promise<boolean> {
       // Non-fatal
     }
 
-    // 1. Read cloud sync data from Supabase Auth user_metadata (Fallback only)
+    // 2. Read cloud sync data from Supabase Auth user_metadata (when Supabase session is active)
+    if (!user) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      }
+      return true;
+    }
+
     let syncData: any = null;
     let profileData: any = null;
     let planData: any = null;
@@ -1156,30 +1173,57 @@ export const api = {
       return { message: 'Redirecting to Google...' };
     }
 
-    // Direct OAuth resolution with user data
+    // Direct Google login via Express Backend (/api/auth/google) to obtain a real signed JWT
     const cleanEmail = googleData.email.trim().toLowerCase();
     const cleanName = googleData.name?.trim() || cleanEmail.split('@')[0];
 
-    const token = `bm_google_${Date.now()}`;
+    const res = await fetch(`${API_BASE_URL}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'omit',
+      body: JSON.stringify({
+        email: cleanEmail,
+        name: cleanName,
+        googleId: googleData.googleId || `google_${cleanEmail.replace(/[^a-zA-Z0-9]/g, '_')}`,
+        ...(googleData.password ? { password: googleData.password } : {}),
+        ...(googleData.otp ? { otp: googleData.otp } : {}),
+      }),
+    });
+
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err: any = new Error(data?.error || 'فشل تسجيل الدخول عبر Google');
+      if (data?.requiresSecurityVerification) {
+        err.requiresSecurityVerification = true;
+      }
+      throw err;
+    }
+
+    const token = data.token;
+    if (!token) {
+      throw new Error('لم يتم استلام رمز الجلسة من الخادم، يرجى المحاولة مجدداً.');
+    }
+
     localStorage.setItem('token', token);
+    localStorage.removeItem('bm_is_guest');
 
     const profile = {
+      ...(data.user || {}),
       email: cleanEmail,
-      name: cleanName,
+      name: data.user?.name || cleanName,
       isGoogleLinked: true,
       googleEmail: cleanEmail,
-      googleId: googleData.googleId || `g_${Date.now()}`,
-      onboardingCompleted: true,
-      updatedAt: new Date().toISOString(),
+      onboardingCompleted: data.user?.onboardingCompleted ?? true,
     };
 
     cacheStore.set('user_profile', profile);
+    await syncUserDataFromCloud().catch(() => {});
 
     return {
       token,
-      user: { email: cleanEmail, user_metadata: { name: cleanName } },
+      user: { ...(data.user || {}), email: cleanEmail, user_metadata: { name: profile.name } },
       profile,
-      message: 'تم تسجيل الدخول بحساب Google بنجاح!',
+      message: data.message || 'تم تسجيل الدخول بحساب Google بنجاح!',
     };
   },
 
