@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   buildCloudProfileSnapshot,
   clearSyncPending,
+  compactPlanForCloudMeta,
   getPendingSyncEntities,
   hasPendingSync,
   markSyncPending,
@@ -139,5 +140,46 @@ describe('syncEngine', () => {
     expect(getPendingSyncEntities()).toEqual(['plan']);
     clearSyncPending();
     expect(hasPendingSync()).toBe(false);
+  });
+
+  it('prevents a fresh default placeholder plan or empty login shell from overwriting real cloud data on re-login', () => {
+    // 1. User edited profile & saved a real plan before logout
+    const cloudProfile = buildCloudProfileSnapshot({
+      name: 'Mohammad',
+      currentWeight: 78.5,
+      targetWeight: 74,
+      height: 179,
+      fitnessGoal: 'CUT',
+      updatedAt: '2026-11-29T17:00:00.000Z',
+    });
+    const realCloudPlan = compactPlanForCloudMeta({
+      id: 99,
+      title: 'My Custom PPL Plan',
+      updatedAt: '2026-11-29T17:00:00.000Z',
+      dayWorkouts: [
+        { dayIndex: 1, title: 'Push', focusArea: 'Chest', isRestDay: false, exercises: [{ name: 'Bench Press', sets: 4, reps: '8-10', weight: '80kg' }] },
+      ],
+    });
+    expect(realCloudPlan).not.toBeNull();
+    expect(JSON.stringify(realCloudPlan).length).toBeLessThan(16000);
+
+    // 2. After logout + re-login, local shell has NO updatedAt and placeholder plan has isDefaultPlaceholder: true
+    const emptyLoginShell = { email: 'm@mkhateeb.com', name: 'm' };
+    const defaultStarterPlaceholder = {
+      id: 'default_1',
+      title: 'جدولي التدريبي الأساسي ⚡',
+      updatedAt: new Date().toISOString(), // Even if somehow stamped newer!
+      isDefaultPlaceholder: true,
+      dayWorkouts: [{ dayIndex: 1, exercises: [{ name: 'Default' }] }],
+    };
+
+    const hydratedProfile = mergeProfilesByTimestamp(emptyLoginShell, cloudProfile);
+    expect(hydratedProfile.name).toBe('Mohammad');
+    expect(hydratedProfile.currentWeight).toBe(78.5);
+    expect(hydratedProfile.targetWeight).toBe(74);
+    expect(hydratedProfile.fitnessGoal).toBe('CUT');
+
+    const hydratedPlan = mergeActivePlanByTimestamp(defaultStarterPlaceholder, realCloudPlan);
+    expect(hydratedPlan?.title).toBe('My Custom PPL Plan');
   });
 });

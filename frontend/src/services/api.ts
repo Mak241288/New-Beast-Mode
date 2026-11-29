@@ -8,6 +8,7 @@ import { enrichParsedPlanWithCatalog, matchExerciseWithSuggestions } from '../ut
 import {
   buildCloudProfileSnapshot,
   clearSyncPending,
+  compactPlanForCloudMeta,
   emitSyncStatus,
   getPendingSyncEntities,
   hasPendingSync,
@@ -222,20 +223,33 @@ async function persistProfileDirectlyToSupabase(profile: Record<string, any>): P
     console.warn('[CloudSync] Direct Supabase Auth profile save warning:', err);
   }
 
-  // Best-effort mirror to public."User" table under RLS ("Users Can Update Own Profile")
+  // Best-effort mirror to public."User" table using EXACT Prisma schema column names under RLS
   if (snapshot.email) {
     try {
       const dbUpdate: Record<string, any> = { updatedAt: snapshot.updatedAt };
       if (snapshot.name) dbUpdate.name = String(snapshot.name).trim();
       if (snapshot.gender) dbUpdate.gender = String(snapshot.gender).toUpperCase();
-      if (snapshot.age !== undefined && !isNaN(Number(snapshot.age))) dbUpdate.age = Number(snapshot.age);
+      if (snapshot.age !== undefined && !isNaN(Number(snapshot.age))) dbUpdate.age = parseInt(String(snapshot.age), 10);
+      if (snapshot.birthDate) {
+        const parsedBirth = new Date(snapshot.birthDate);
+        if (!isNaN(parsedBirth.getTime())) dbUpdate.birthDate = parsedBirth.toISOString();
+      }
       if (snapshot.height !== undefined && !isNaN(Number(snapshot.height))) dbUpdate.height = Number(snapshot.height);
       if (snapshot.currentWeight !== undefined && !isNaN(Number(snapshot.currentWeight))) dbUpdate.currentWeight = Number(snapshot.currentWeight);
       if (snapshot.targetWeight !== undefined && !isNaN(Number(snapshot.targetWeight))) dbUpdate.targetWeight = Number(snapshot.targetWeight);
-      if (snapshot.goal) dbUpdate.goal = String(snapshot.goal);
+      const resolvedGoal = snapshot.fitnessGoal || snapshot.goal;
+      if (resolvedGoal) dbUpdate.fitnessGoal = String(resolvedGoal);
       if (snapshot.workoutLocation) dbUpdate.workoutLocation = String(snapshot.workoutLocation).toUpperCase();
       if (snapshot.fitnessLevel) dbUpdate.fitnessLevel = String(snapshot.fitnessLevel);
-      if (snapshot.injuries !== undefined) dbUpdate.injuries = snapshot.injuries;
+      const resolvedDays = snapshot.daysPerWeek ?? snapshot.workoutDays;
+      if (resolvedDays !== undefined && !isNaN(Number(resolvedDays))) dbUpdate.daysPerWeek = parseInt(String(resolvedDays), 10);
+      if (snapshot.equipment !== undefined) dbUpdate.equipment = String(snapshot.equipment);
+      const resolvedMedical = snapshot.medicalConditions ?? snapshot.injuries;
+      if (resolvedMedical !== undefined) dbUpdate.medicalConditions = String(resolvedMedical);
+      if (typeof snapshot.workoutReminder === 'boolean') dbUpdate.workoutReminder = snapshot.workoutReminder;
+      if (snapshot.reminderTime) dbUpdate.reminderTime = String(snapshot.reminderTime);
+      if (typeof snapshot.onboardingCompleted === 'boolean') dbUpdate.onboardingCompleted = snapshot.onboardingCompleted;
+
       await supabase.from('User').update(dbUpdate).eq('email', String(snapshot.email).trim().toLowerCase());
     } catch {
       // Non-fatal: Auth metadata is already saved
@@ -335,32 +349,39 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
 
     const backendSucceeded = Boolean(res && !res.error);
 
-    // 2. Zero Cold-Start Direct Supabase Persistence (always persist profile + prefs; fallback plan if backend unreachable)
+    // 2. Zero Cold-Start Direct Supabase Persistence (isolated calls so plan size can NEVER block profile!)
     let directSupabaseSucceeded = false;
     const pending = getPendingSyncEntities();
-    if (!backendSucceeded || pending.includes('profile') || pending.includes('prefs') || immediate) {
-      const metadataPatch: Record<string, any> = {
+    if (!backendSucceeded || pending.includes('profile') || pending.includes('plan') || pending.includes('prefs') || immediate) {
+      // 2A. Tiny (~600B) profile + prefs save
+      const profileMetaPatch: Record<string, any> = {
         beast_prefs: { theme: currentTheme, colorTheme: currentColorTheme, updatedAt: new Date().toISOString() },
       };
       if (userProfile) {
         const snap = buildCloudProfileSnapshot(userProfile as Record<string, any>);
-        metadataPatch.beast_profile = snap;
-        if (snap.name) metadataPatch.name = snap.name;
-      }
-      if (!backendSucceeded && finalActivePlan) {
-        try {
-          const serializedPlan = JSON.stringify(finalActivePlan);
-          if (serializedPlan.length < 48000) {
-            metadataPatch.beast_active_plan = serializedPlan;
-          }
-        } catch {}
+        profileMetaPatch.beast_profile = snap;
+        if (snap.name) profileMetaPatch.name = snap.name;
       }
       try {
-        const { error: metaErr } = await supabase.auth.updateUser({ data: metadataPatch });
+        const { error: metaErr } = await supabase.auth.updateUser({ data: profileMetaPatch });
         if (!metaErr) directSupabaseSucceeded = true;
       } catch {}
       if (userProfile) {
         await persistProfileDirectlyToSupabase(userProfile as Record<string, any>);
+      }
+
+      // 2B. Separate compact (~2-4 KB) active plan save so it survives re-login even when backend is offline
+      const compactPlan = compactPlanForCloudMeta(finalActivePlan as Record<string, any>);
+      if (compactPlan) {
+        try {
+          const serializedPlan = JSON.stringify(compactPlan);
+          if (serializedPlan.length < 16000) {
+            const { error: planErr } = await supabase.auth.updateUser({
+              data: { beast_active_plan: serializedPlan },
+            });
+            if (!planErr) directSupabaseSucceeded = true;
+          }
+        } catch {}
       }
     }
 
@@ -1003,15 +1024,38 @@ export const api = {
     localStorage.setItem('token', token);
     localStorage.setItem('bm_password_setup_done', 'true');
 
+    // Hydrate real cloud profile from Supabase Auth metadata IMMEDIATELY (never overwrite with blank shell!)
+    let cloudMetaProfile: any = null;
+    if (data.user?.user_metadata?.beast_profile) {
+      try {
+        cloudMetaProfile = typeof data.user.user_metadata.beast_profile === 'string'
+          ? JSON.parse(data.user.user_metadata.beast_profile)
+          : data.user.user_metadata.beast_profile;
+      } catch {}
+    }
+
     const profile = {
       email: cleanEmail,
       name: data.user?.user_metadata?.name || cleanEmail.split('@')[0],
       onboardingCompleted: true,
       isGoogleLinked: false,
       hasPassword: true,
+      ...(cloudMetaProfile && typeof cloudMetaProfile === 'object' ? cloudMetaProfile : {}),
     };
 
     cacheStore.set('user_profile', profile);
+
+    // Immediately hydrate active plan from metadata if present
+    if (data.user?.user_metadata?.beast_active_plan) {
+      try {
+        const rawMetaPlan = typeof data.user.user_metadata.beast_active_plan === 'string'
+          ? JSON.parse(data.user.user_metadata.beast_active_plan)
+          : data.user.user_metadata.beast_active_plan;
+        if (rawMetaPlan && typeof rawMetaPlan === 'object') {
+          cacheStore.set('active_plan', rawMetaPlan);
+        }
+      } catch {}
+    }
 
     // Sync cloud data across devices
     await syncUserDataFromCloud();
@@ -1162,7 +1206,7 @@ export const api = {
           try {
             const { data: sbUserRow } = await supabase
               .from('User')
-              .select('id, name, email, gender, age, height, currentWeight, targetWeight, goal, workoutLocation, fitnessLevel, injuries, updatedAt')
+              .select('id, name, email, gender, age, birthDate, height, currentWeight, targetWeight, fitnessGoal, fitnessLevel, workoutLocation, daysPerWeek, equipment, medicalConditions, workoutReminder, reminderTime, onboardingCompleted, updatedAt')
               .eq('email', String(email).trim().toLowerCase())
               .maybeSingle();
             if (sbUserRow) dbCloudProfile = sbUserRow;

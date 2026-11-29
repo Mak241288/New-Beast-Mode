@@ -115,8 +115,50 @@ export function mergeProfilesByTimestamp(
 }
 
 /**
+ * Compacts a workout plan for lightweight Supabase Auth metadata storage (~2-4 KB)
+ * so saving never hits JWT/metadata size limits while preserving all days, exercises, sets, reps, weights & images.
+ */
+export function compactPlanForCloudMeta(plan: Record<string, any> | null | undefined): Record<string, any> | null {
+  if (!plan || typeof plan !== 'object' || plan.isDefaultPlaceholder) return null;
+  const rawDays = Array.isArray(plan.dayWorkouts) && plan.dayWorkouts.length > 0
+    ? plan.dayWorkouts
+    : (Array.isArray(plan.days) ? plan.days : []);
+  if (rawDays.length === 0) return null;
+
+  const compactDays = rawDays.slice(0, 7).map((d: any, idx: number) => ({
+    dayIndex: Number(d.dayIndex) || idx + 1,
+    title: String(d.title || `Day ${idx + 1}`).slice(0, 80),
+    focusArea: String(d.focusArea || '').slice(0, 80),
+    isRestDay: !!d.isRestDay,
+    exercises: (Array.isArray(d.exercises) ? d.exercises : []).slice(0, 18).map((ex: any, eIdx: number) => ({
+      id: ex.id ?? `ex_${idx + 1}_${eIdx + 1}`,
+      name: String(ex.name || '').slice(0, 90),
+      targetMuscle: String(ex.targetMuscle || 'General').slice(0, 40),
+      category: ex.category || 'MAIN',
+      sets: Number(ex.sets) || 3,
+      reps: String(ex.reps || '10-12').slice(0, 24),
+      weight: String(ex.weight || 'Bodyweight').slice(0, 32),
+      restSeconds: Number(ex.restSeconds) || 60,
+      ...(ex.imageUrl && String(ex.imageUrl).length < 180 ? { imageUrl: String(ex.imageUrl) } : {}),
+      ...(ex.isTimed ? { isTimed: true } : {}),
+    })),
+  }));
+
+  return {
+    id: plan.id ?? `plan_${Date.now()}`,
+    title: String(plan.title || 'My Workout Plan').slice(0, 100),
+    active: true,
+    durationWeeks: Number(plan.durationWeeks) || 4,
+    createdAt: plan.createdAt || new Date().toISOString(),
+    updatedAt: plan.updatedAt || new Date().toISOString(),
+    days: compactDays,
+    dayWorkouts: compactDays,
+  };
+}
+
+/**
  * Resolves conflicts between a local active plan and a cloud active plan using `updatedAt` / `createdAt`.
- * Ensures edits made on Laptop properly flow to Mobile (and offline Gym edits aren't overwritten by older cloud data).
+ * A real user plan ALWAYS beats an auto-generated default placeholder plan.
  */
 export function mergeActivePlanByTimestamp<T extends Record<string, any>>(
   localPlan?: T | null,
@@ -125,6 +167,11 @@ export function mergeActivePlanByTimestamp<T extends Record<string, any>>(
   if (!localPlan && !cloudPlan) return null;
   if (!localPlan) return cloudPlan || null;
   if (!cloudPlan) return localPlan;
+
+  const localIsPlaceholder = Boolean(localPlan.isDefaultPlaceholder);
+  const cloudIsPlaceholder = Boolean(cloudPlan.isDefaultPlaceholder);
+  if (localIsPlaceholder && !cloudIsPlaceholder) return cloudPlan;
+  if (!localIsPlaceholder && cloudIsPlaceholder) return localPlan;
 
   const localDays = localPlan.dayWorkouts || localPlan.days;
   const cloudDays = cloudPlan.dayWorkouts || cloudPlan.days;

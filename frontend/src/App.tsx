@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { api, flushSyncBeforeLogout, registerOfflineSyncListeners } from './services/api';
+import { mergeActivePlanByTimestamp, mergeProfilesByTimestamp } from './utils/syncEngine';
 import { supabase } from './services/supabase';
 import { ThemeToggle } from './components/ThemeToggle';
 import { Dumbbell, Calendar, BookOpen, TrendingUp, User, LogOut, Globe } from 'lucide-react';
@@ -155,6 +156,52 @@ function App() {
       window.history.replaceState({}, document.title, url.pathname + url.hash);
     }
 
+    // Helper: hydrate cloud metadata synchronously on session start without stamping a fake future updatedAt!
+    const hydrateFromSessionUser = (sessionUser: any) => {
+      if (!sessionUser) return;
+      const existingProfile: any = cacheStore.get('user_profile') || {};
+      const cleanEmail = sessionUser.email?.trim().toLowerCase() || existingProfile.email || '';
+      const cleanName = sessionUser.user_metadata?.full_name || sessionUser.user_metadata?.name || cleanEmail.split('@')[0] || existingProfile.name || 'Beast Athlete';
+
+      let metaProfile: any = null;
+      if (sessionUser.user_metadata?.beast_profile) {
+        try {
+          metaProfile = typeof sessionUser.user_metadata.beast_profile === 'string'
+            ? JSON.parse(sessionUser.user_metadata.beast_profile)
+            : sessionUser.user_metadata.beast_profile;
+        } catch {}
+      }
+
+      const baseShell = {
+        email: cleanEmail,
+        name: cleanName,
+        isGoogleLinked: Boolean(sessionUser.app_metadata?.provider === 'google' || existingProfile.isGoogleLinked),
+        googleEmail: cleanEmail,
+        googleId: sessionUser.id,
+        onboardingCompleted: existingProfile.onboardingCompleted ?? true,
+      };
+
+      const mergedProfile = {
+        ...baseShell,
+        ...mergeProfilesByTimestamp(existingProfile, metaProfile),
+      };
+      cacheStore.set('user_profile', mergedProfile);
+
+      if (sessionUser.user_metadata?.beast_active_plan) {
+        try {
+          const metaPlan = typeof sessionUser.user_metadata.beast_active_plan === 'string'
+            ? JSON.parse(sessionUser.user_metadata.beast_active_plan)
+            : sessionUser.user_metadata.beast_active_plan;
+          if (metaPlan && typeof metaPlan === 'object') {
+            const bestPlan = mergeActivePlanByTimestamp(cacheStore.get<any>('active_plan'), metaPlan);
+            if (bestPlan) {
+              cacheStore.set('active_plan', bestPlan);
+            }
+          }
+        } catch {}
+      }
+    };
+
     // 1. Check initial active session (handles OAuth redirect callback hash/query & PKCE code)
     const initSession = async () => {
       try {
@@ -169,25 +216,17 @@ function App() {
           }
 
           if (session.user) {
-            const existingProfile: any = cacheStore.get('user_profile') || {};
-            const cleanEmail = session.user.email?.trim().toLowerCase() || existingProfile.email || '';
-            const cleanName = session.user.user_metadata?.full_name || session.user.user_metadata?.name || cleanEmail.split('@')[0] || existingProfile.name || 'Beast Athlete';
-
-            const profile = {
-              ...existingProfile,
-              email: cleanEmail,
-              name: cleanName,
-              isGoogleLinked: true,
-              googleEmail: cleanEmail,
-              googleId: session.user.id,
-              onboardingCompleted: existingProfile.onboardingCompleted ?? true,
-              updatedAt: new Date().toISOString(),
-            };
-            cacheStore.set('user_profile', profile);
+            hydrateFromSessionUser(session.user);
 
             // Seamlessly migrate guest mode sessions and local custom plans to the user account
             await api.migrateGuestDataToUser(session.user).catch(() => null);
           }
+
+          // Await initial cloud hydration (3s cap) BEFORE mounting pages so real Profile & Plan load first
+          await Promise.race([
+            api.syncUserDataFromCloud().catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, 3000)),
+          ]);
 
           // Handle password recovery link from Supabase email
           if (window.location.hash.includes('type=recovery')) {
@@ -206,9 +245,6 @@ function App() {
             }
             setCurrentView(targetView);
           }
-
-          // Sync cloud data across devices silently in background
-          api.syncUserDataFromCloud().catch(() => {});
         } else {
           setUser(null);
         }
@@ -235,28 +271,17 @@ function App() {
         }
 
         if (session.user) {
-          const existingProfile: any = cacheStore.get('user_profile') || {};
-          const cleanEmail = session.user.email?.trim().toLowerCase() || existingProfile.email || '';
-          const cleanName = session.user.user_metadata?.full_name || session.user.user_metadata?.name || cleanEmail.split('@')[0] || existingProfile.name || 'Beast Athlete';
-
-          const profile = {
-            ...existingProfile,
-            email: cleanEmail,
-            name: cleanName,
-            isGoogleLinked: true,
-            googleEmail: cleanEmail,
-            googleId: session.user.id,
-            onboardingCompleted: existingProfile.onboardingCompleted ?? true,
-            updatedAt: new Date().toISOString(),
-          };
-          cacheStore.set('user_profile', profile);
+          hydrateFromSessionUser(session.user);
 
           // Migrate any local guest plans/workouts to authenticated user
           api.migrateGuestDataToUser(session.user).catch(() => null);
         }
 
-        // Sync cloud data across devices in background
-        api.syncUserDataFromCloud().catch(() => {});
+        // Sync cloud data across devices before updating UI
+        await Promise.race([
+          api.syncUserDataFromCloud().catch(() => {}),
+          new Promise((resolve) => setTimeout(resolve, 3000)),
+        ]);
 
         if (event === 'PASSWORD_RECOVERY' || window.location.hash.includes('type=recovery')) {
           setShowSetPasswordModal(true);

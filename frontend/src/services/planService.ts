@@ -1,7 +1,7 @@
 import { cacheStore } from '../utils/cacheStore';
 import { supabase } from './supabase';
 import { pushUserDataToCloud, fetchBackendApi } from './api';
-import { markSyncPending } from '../utils/syncEngine';
+import { compactPlanForCloudMeta, markSyncPending } from '../utils/syncEngine';
 
 async function getCurrentUser() {
   try {
@@ -160,7 +160,8 @@ export const normalizePlan = (raw: any, fallbackTitle = 'جدول تدريبي �
   const title = (raw.title && String(raw.title).trim()) ? String(raw.title).trim() : fallbackTitle;
   const active = !!raw.active;
   const createdAt = raw.createdAt || new Date().toISOString();
-  const updatedAt = new Date().toISOString();
+  // Preserve existing timestamp on reads so stale/default plans never outrank newer cloud plans
+  const updatedAt = raw.updatedAt || raw.createdAt || '1970-01-01T00:00:00.000Z';
   const durationWeeks = parseInt(String(raw.durationWeeks)) || 4;
 
   const sourceDays = (raw.days && Array.isArray(raw.days) && raw.days.length > 0)
@@ -288,25 +289,44 @@ export const planService = {
       }
     }
 
-    // 3. Fallback to cloud only if local is completely empty (first time on new device)
+    // 3. Fallback to cloud only if local is completely empty (first time on new device or after re-login)
     if (plans.length === 0) {
       const user = await getCurrentUser();
+      if (user?.user_metadata?.beast_active_plan) {
+        try {
+          const rawActive = typeof user.user_metadata.beast_active_plan === 'string'
+            ? JSON.parse(user.user_metadata.beast_active_plan)
+            : user.user_metadata.beast_active_plan;
+          if (rawActive && typeof rawActive === 'object') {
+            const normActive = normalizePlan(rawActive);
+            normActive.active = true;
+            plans = [normActive];
+          }
+        } catch {}
+      }
       if (user?.user_metadata?.beast_plan_history) {
         try {
           const rawHistory = typeof user.user_metadata.beast_plan_history === 'string'
             ? JSON.parse(user.user_metadata.beast_plan_history)
             : user.user_metadata.beast_plan_history;
           if (Array.isArray(rawHistory) && rawHistory.length > 0) {
-            plans = deduplicatePlans(rawHistory);
+            plans = deduplicatePlans([...plans, ...rawHistory]);
           }
         } catch {}
       }
+      if (plans.length > 0) {
+        cacheStore.set('plan_history', plans);
+        const activeFromCloud = plans.find((p) => p.active) || plans[0];
+        if (activeFromCloud) cacheStore.set('active_plan', activeFromCloud);
+      }
     }
 
-    // If still empty, create default starter plan
+    // If still empty, create a clearly marked starter placeholder (timestamp epoch 0 so real cloud plans ALWAYS beat it)
     if (plans.length === 0) {
-      const defaultPlan = normalizePlan(null, 'جدولي التدريبي الأساسي ⚡');
+      const defaultPlan: any = normalizePlan(null, 'جدولي التدريبي الأساسي ⚡');
       defaultPlan.active = true;
+      defaultPlan.updatedAt = '1970-01-01T00:00:00.000Z';
+      defaultPlan.isDefaultPlaceholder = true;
       plans = [defaultPlan];
     }
 
@@ -357,12 +377,35 @@ export const planService = {
       ];
     }
 
+    // Stamp authoritative save timestamp and clear any placeholder marker
+    normalized.updatedAt = new Date().toISOString();
+    delete (normalized as any).isDefaultPlaceholder;
+
     // Persist to memory & mark pending in persistent offline queue
     cacheStore.set('plan_history', updatedHistory);
     if (makeActive || normalized.active) {
       cacheStore.set('active_plan', normalized);
     }
     markSyncPending('plan');
+
+    // Direct compact Supabase Auth persistence (24/7, zero cold-start, ~2-4 KB safe size)
+    if (makeActive || normalized.active) {
+      const compactPlan = compactPlanForCloudMeta(normalized);
+      if (compactPlan) {
+        try {
+          const serialized = JSON.stringify(compactPlan);
+          if (serialized.length < 16000) {
+            await supabase.auth.updateUser({
+              data: {
+                beast_active_plan: serialized,
+              },
+            });
+          }
+        } catch (metaErr) {
+          console.warn('[PlanService] Direct Supabase plan metadata save warning:', metaErr);
+        }
+      }
+    }
 
     // Push to Cloud Authoritatively
     await pushUserDataToCloud(true);
