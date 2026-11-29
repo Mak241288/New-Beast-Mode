@@ -1,5 +1,20 @@
 import React from 'react';
-import { Dumbbell, ArrowLeft, ArrowRight, Zap, Target, Sparkles, ShieldCheck, Database, Layers, Flame, Award } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Award,
+  Database,
+  Dumbbell,
+  ExternalLink,
+  Flame,
+  Globe,
+  Layers,
+  Mail,
+  ShieldCheck,
+  Sparkles,
+  Target,
+  Timer,
+} from 'lucide-react';
 
 interface AboutUsProps {
   lang: 'ar' | 'en';
@@ -12,122 +27,192 @@ export const AboutUs: React.FC<AboutUsProps> = ({ lang, onBack, onNavigateToWork
 
   const pillars = [
     {
-      icon: <Sparkles size={24} color="var(--primary)" />,
-      title: isEn ? 'Autonomous AI Workout Engine' : 'محرك التدريب بالذكاء الاصطناعي الفائق',
-      desc: isEn 
-        ? 'Next-generation algorithms (Groq Llama-3 & Google Gemini) that construct mathematically periodized workout routines adapted to individual goals, available equipment, and physical injuries.'
-        : 'خوارزميات استدلال فائقة السرعة تبني برامج رياضية مخصصة ومدروسة علمياً تتوافق بدقة مع أهدافك، مستوى لياقتك، أدواتك المتاحة، وإصاباتك البدنية.'
+      icon: <Timer size={22} color="var(--primary)" />,
+      title: isEn ? 'Distraction-Free Live Gym Player' : 'مشغل تمرين حي بدون تشتيت',
+      desc: isEn
+        ? 'Log sets with one thumb, use ±2.5kg steppers, built-in Olympic barbell plate calculator, auto rest chimes, and Screen Wake Lock while you train.'
+        : 'سجّل جولاتك بيد واحدة مع أزرار تعديل الوزن السريعة، حاسبة أقراص البار الأولمبي، مؤقت راحة صوتي تلقائي، ومنع انطفاء الشاشة أثناء الحصة.',
     },
     {
-      icon: <Database size={24} color="var(--secondary)" />,
-      title: isEn ? '4,100+ Enriched Exercise Encyclopedia' : 'موسوعة التمارين الرياضية (+4,100 تمرين)',
+      icon: <Sparkles size={22} color="var(--secondary)" />,
+      title: isEn ? 'Smart AI Workout & Nutrition Engine' : 'محرك التمارين والتغذية بالذكاء الاصطناعي',
       desc: isEn
-        ? 'Massive exercise library indexing movement mechanics, muscle targets, animated visual demos, and MuscleWiki instructions with 3-tier offline/CDN fallback resilience.'
-        : 'أضخم قاعدة بيانات عربية/إنجليزية مصنفة تشريحياً، مزودة برسوم حركية متحركة وتوجيهات أداء دقيقة مع نظام بدائل مرئي ثلاثي الطبقات يضمن ظهور الصور دائماً.'
+        ? 'Generates personalized Gym or Home workout splits tailored to your goals, equipment, and injuries, with 1-click exercise swaps and precision macro tracking.'
+        : 'يبني جداول تدريبية مخصصة للنادي أو البيت حسب هدفك وأدواتك وإصاباتك، مع تبديل فوري للتمارين وحساب دقيق للسعرات والماكروز.',
     },
     {
-      icon: <Flame size={24} color="#f59e0b" />,
-      title: isEn ? 'Daily Warmup & Cooldown Protocols' : 'بروتوكولات الإحماء والاستشفاء اليومية',
+      icon: <Database size={22} color="#f59e0b" />,
+      title: isEn ? '4,100+ Bilingual Exercise Encyclopedia' : 'موسوعة +4,100 تمرين عربي وإنجليزي',
       desc: isEn
-        ? 'Dynamic pre-workout joint activation and post-workout static stretches custom-curated for every individual training session to maximize performance and prevent injury.'
-        : 'تمارين إحماء حركي مخصصة لكل يوم تدريبي لتجهيز المفاصل والعضلات قبل رفع الأوزان، مع إطالات استشفائية تخفف آلام العضلات وتسرع البناء.'
+        ? 'Instant fuzzy search across 4,100+ exercises with anatomical SVG muscle guides, technique cues, MuscleWiki breakdowns, and direct YouTube tutorials.'
+        : 'بحث فوري ذكي في أكثر من 4,100 تمرين مع رسوم تشريحية واضحة للعضلة المستهدفة، نصائح التكنيك، دليل MuscleWiki، وشروحات فيديو.',
     },
     {
-      icon: <Layers size={24} color="#8b5cf6" />,
-      title: isEn ? 'Interactive 3D/2D Muscle Anatomy' : 'خريطة التشريح العضلي التفاعلية',
+      icon: <Layers size={22} color="#8b5cf6" />,
+      title: isEn ? 'Interactive Muscle Anatomy Map' : 'خريطة التشريح العضلي التفاعلية',
       desc: isEn
-        ? 'Explore 16 major anatomical muscle groups visually to discover exact targeted exercises, biomechanics, and synergistic compound movements.'
-        : 'خريطة تفاعلية فريدة تمكنك من النقر على أي عضلة في الجسم لاستكشاف تمارينها المستهدفة وفهم الميكانيكا الحيوية لأدائها بذكاء.'
+        ? 'Tap any muscle group (front or back) to explore targeted exercises, biomechanics, and build custom routines with multi-select batch adding.'
+        : 'انقر على أي عضلة أمامية أو خلفية لاستكشاف تمارينها المستهدفة، وأضف عدة تمارين لجدولك دفعة واحدة بسهولة.',
     },
     {
-      icon: <Zap size={24} color="#ec4899" />,
-      title: isEn ? '0ms Instant SWR Cloud Sync' : 'سرعة فائقة ومزامنة سحابية (0ms Delay)',
+      icon: <Flame size={22} color="#ec4899" />,
+      title: isEn ? 'Offline-First PWA & Instant Cloud Sync' : 'يعمل أوفلاين (PWA) مع مزامنة سحابية',
       desc: isEn
-        ? 'Stale-While-Revalidate caching paired with Supabase PostgreSQL cloud sync ensures instant page loads across devices with seamless offline resiliency.'
-        : 'بنية تحتية متطورة بنظام الكاش الفوري (SWR) المتصل بسحابة Supabase ليفتح التطبيق في 0 ثانية وتظل جداولك وسجلاتك متزامنة أينما كنت.'
+        ? 'Designed for real gym environments with instant local caching, offline set logging, and seamless Supabase PostgreSQL synchronization across devices.'
+        : 'مصمم ليعمل بسلاسة حتى في النوادي ضعيفة الشبكة، مع تحميل فوري وحفظ محلي ومزامنة تلقائية عبر سحابة Supabase.',
     },
     {
-      icon: <ShieldCheck size={24} color="#10b981" />,
-      title: isEn ? 'OWASP-Grade Privacy & Security' : 'أمان مشدد وخصوصية غير قابلة للمساومة',
+      icon: <ShieldCheck size={22} color="#10b981" />,
+      title: isEn ? 'OWASP-Hardened Security & Zero Ads' : 'أمان مشدد وخصوصية تامة بدون إعلانات',
       desc: isEn
-        ? 'Zero ad trackers, bcrypt encrypted passwords, OTP verification codes, 1-click JSON export, and permanent GDPR account deletion capability.'
-        : 'انعدام تام للإعلانات والتتبع التجاري، تشفير كامل لكلمات المرور، توثيق الحساب برموز OTP، مع حق تصدير بياناتك أو حذف الحساب نهائياً بنقرة واحدة.'
-    }
+        ? 'Zero ad trackers, HttpOnly cookie sessions, Row-Level Security (RLS), 1-click JSON export, and full GDPR permanent account deletion.'
+        : 'بدون إعلانات أو تتبع، جلسات محمية، عزل كامل لبيانات المستخدمين (RLS)، مع إمكانية تصدير بياناتك أو حذف حسابك نهائياً في أي وقت.',
+    },
   ];
 
   return (
-    <div style={{ maxWidth: '960px', margin: '40px auto', padding: '0 20px', color: 'var(--text-primary)' }}>
+    <div style={{ maxWidth: '940px', margin: '36px auto', padding: '0 20px', color: 'var(--text-primary)' }}>
       <button
         onClick={onBack}
         className="secondary-btn"
-        style={{ marginBottom: '24px', display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 16px', fontSize: '13px' }}
+        style={{ marginBottom: '20px', display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '8px 16px', fontSize: '13px' }}
       >
         {isEn ? <ArrowLeft size={16} /> : <ArrowRight size={16} />}
         <span>{isEn ? 'Back to App' : 'العودة للتطبيق'}</span>
       </button>
 
-      <div className="glass-panel animated-fade" style={{ padding: '40px 32px', display: 'flex', flexDirection: 'column', gap: '32px', border: '1px solid rgba(255,255,255,0.08)' }}>
-        
+      <div
+        className="glass-panel animated-fade"
+        style={{
+          padding: '36px 28px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '30px',
+          border: '1px solid var(--border-color)',
+        }}
+      >
         {/* HERO SECTION */}
-        <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px', borderBottom: '1px solid var(--border-color)', paddingBottom: '30px' }}>
-          <div style={{ background: 'linear-gradient(135deg, var(--primary), var(--secondary))', padding: '18px', borderRadius: '50%', boxShadow: '0 8px 32px var(--primary-glow)' }}>
-            <Dumbbell size={40} color="#ffffff" />
+        <div
+          style={{
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: '12px',
+            borderBottom: '1px solid var(--border-color)',
+            paddingBottom: '26px',
+          }}
+        >
+          <div
+            style={{
+              background: 'linear-gradient(135deg, var(--primary), var(--secondary))',
+              padding: '16px',
+              borderRadius: '20px',
+              boxShadow: '0 8px 30px var(--primary-glow)',
+            }}
+          >
+            <Dumbbell size={36} color="#060913" strokeWidth={2.5} />
           </div>
-          
-          <h1 style={{ fontSize: '32px', fontWeight: '900', margin: 0, background: 'linear-gradient(135deg, #ffffff, var(--primary))', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>
-            BEASTMODE AI
+
+          <h1
+            style={{
+              fontSize: '30px',
+              fontWeight: 900,
+              margin: 0,
+              letterSpacing: '-0.4px',
+            }}
+          >
+            BEAST<span style={{ color: 'var(--primary)' }}>MODE</span> AI
           </h1>
-          
-          <p style={{ fontSize: '16px', color: 'var(--text-secondary)', maxWidth: '650px', lineHeight: 1.6, margin: 0 }}>
+
+          <p
+            style={{
+              fontSize: '15px',
+              color: 'var(--text-secondary)',
+              maxWidth: '640px',
+              lineHeight: 1.7,
+              margin: 0,
+            }}
+          >
             {isEn
-              ? 'The next-generation AI fitness and bodybuilding operating system, engineered to democratize elite sports science and hyper-personalized strength training for athletes worldwide.'
-              : 'المنظومة الذكية الرائدة للياقة البدنية وكمال الأجسام، صُممت لتضع أحدث علوم التدريب الرياضي والذكاء الاصطناعي المخصص بين يديك لتحقيق أقصى بناء بدني وقوة.'}
+              ? 'An independent, distraction-free AI fitness and strength training platform built for athletes who want speed, precision, and real results — free, ad-free, and engineered to work seamlessly in the gym.'
+              : 'منصة مستقلة للياقة البدنية وكمال الأجسام مدعومة بالذكاء الاصطناعي، صُممت للرياضيين الذين يبحثون عن السرعة والتركيز والنتائج الحقيقية داخل النادي — مجانية، بدون إعلانات، وتعمل حتى بدون إنترنت.'}
           </p>
         </div>
 
-        {/* MISSION & VISION */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
-          <div className="glass-panel" style={{ padding: '24px', background: 'rgba(16, 185, 129, 0.04)', border: '1px solid rgba(16, 185, 129, 0.2)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--primary)', fontWeight: '800', fontSize: '16px' }}>
-              <Target size={20} />
+        {/* MISSION & PHILOSOPHY */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
+          <div
+            className="glass-panel"
+            style={{
+              padding: '22px',
+              background: 'rgba(16, 185, 129, 0.04)',
+              border: '1px solid rgba(16, 185, 129, 0.2)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--primary)', fontWeight: 800, fontSize: '15.5px' }}>
+              <Target size={19} />
               <span>{isEn ? 'Our Mission' : 'رؤيتنا ورسالتنا'}</span>
             </div>
             <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.7, margin: 0 }}>
               {isEn
-                ? 'To eliminate the guesswork and cookie-cutter routines from fitness by delivering deterministic, injury-conscious, and periodized training intelligence tailored to your exact physical metrics and equipment.'
-                : 'القضاء على العشوائية والجداول المنسوخة في عالم الرياضة، وتقديم جداول تدريبية ذكية تراعي صحة المفاصل، وتتطور تلقائياً مع زيادة أوزانك وقدراتك.'}
+                ? 'Remove the clutter, paywalls, and guesswork from gym apps. Open the app, start your workout in one tap, log real weights accurately, and progress consistently every week.'
+                : 'إزالة التشتيت والتعقيد والاشتراكات المبالغ فيها من تطبيقات التمرين. افتح التطبيق، ابدأ تمرينك بضغطة واحدة، سجّل أوزانك الحقيقية بدقة، وتطوّر أسبوعياً بثبات.'}
             </p>
           </div>
 
-          <div className="glass-panel" style={{ padding: '24px', background: 'rgba(6, 182, 212, 0.04)', border: '1px solid rgba(6, 182, 212, 0.2)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--secondary)', fontWeight: '800', fontSize: '16px' }}>
-              <Award size={20} />
-              <span>{isEn ? 'Our Core Philosophy' : 'فلسفتنا التدريبية'}</span>
+          <div
+            className="glass-panel"
+            style={{
+              padding: '22px',
+              background: 'rgba(6, 182, 212, 0.04)',
+              border: '1px solid rgba(6, 182, 212, 0.2)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '8px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--secondary)', fontWeight: 800, fontSize: '15.5px' }}>
+              <Award size={19} />
+              <span>{isEn ? 'Built With Sports Science' : 'فلسفتنا التدريبية'}</span>
             </div>
             <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.7, margin: 0 }}>
               {isEn
-                ? 'We believe that precision, consistency, and safe biomechanics form the foundation of lifelong athletic progress. BeastMode provides the tools to track every rep, discover alternatives, and achieve your peak physique.'
-                : 'نؤمن بأن الالتزام، التكنيك السليم، والزيادة التدريجية المدروسة هي سر النجاح البدني. نمنحك كافة الأدوات لمتابعة كل تكرار، واستكشاف البدائل المناسبة لكل تمرين.'}
+                ? 'Progressive overload, proper form, and smart recovery are the foundation of lasting strength. Every metric in BeastMode reflects your actual logged work — never inflated mock numbers.'
+                : 'الزيادة التدريجية، الأداء الصحيح، والاستشفاء الذكي هي أساس القوة المستدامة. كل رقم داخل BeastMode يعكس مجهودك الفعلي المسجّل بدقة وشفافية.'}
             </p>
           </div>
         </div>
 
-        {/* 6 PILLARS OF BEASTMODE */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          <h2 style={{ fontSize: '20px', fontWeight: '800', margin: 0, textAlign: isEn ? 'left' : 'right' }}>
-            {isEn ? 'Why BeastMode AI Leads the Industry' : 'أركان القوة في منصة BeastMode AI'}
+        {/* 6 PILLARS */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <h2 style={{ fontSize: '19px', fontWeight: 800, margin: 0, textAlign: isEn ? 'left' : 'right' }}>
+            {isEn ? 'What Makes BeastMode Different' : 'ما الذي يميز BeastMode AI'}
           </h2>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '18px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '14px' }}>
             {pillars.map((pillar, idx) => (
-              <div key={idx} className="glass-panel" style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '10px', transition: 'transform 0.2s', border: '1px solid rgba(255,255,255,0.06)' }}>
+              <div
+                key={idx}
+                className="glass-panel"
+                style={{
+                  padding: '20px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px',
+                  border: '1px solid var(--border-color)',
+                }}
+              >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                  <div style={{ padding: '8px', borderRadius: '10px', background: 'rgba(255,255,255,0.03)' }}>
+                  <div style={{ padding: '8px', borderRadius: '10px', background: 'rgba(255,255,255,0.04)' }}>
                     {pillar.icon}
                   </div>
-                  <h3 style={{ fontSize: '14.5px', fontWeight: '800', margin: 0 }}>{pillar.title}</h3>
+                  <h3 style={{ fontSize: '14.5px', fontWeight: 800, margin: 0 }}>{pillar.title}</h3>
                 </div>
-                <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.6, margin: 0 }}>
+                <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.65, margin: 0 }}>
                   {pillar.desc}
                 </p>
               </div>
@@ -135,25 +220,107 @@ export const AboutUs: React.FC<AboutUsProps> = ({ lang, onBack, onNavigateToWork
           </div>
         </div>
 
+        {/* CONTACT & INQUIRIES CARD */}
+        <div
+          className="glass-panel"
+          style={{
+            padding: '24px',
+            borderRadius: '16px',
+            border: '1px solid rgba(16, 185, 129, 0.25)',
+            background: 'rgba(16, 185, 129, 0.04)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '16px',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <h3 style={{ fontSize: '16.5px', fontWeight: 800, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <Mail size={18} color="var(--primary)" />
+              <span>{isEn ? 'Contact & Inquiries' : 'للتواصل والاستفسارات'}</span>
+            </h3>
+            <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
+              {isEn
+                ? 'Have a question, feature suggestion, or partnership inquiry? Reach out directly via email.'
+                : 'لديك استفسار، اقتراح ميزة جديدة، أو ملاحظة فنية؟ يسعدنا تواصلك المباشر عبر البريد الإلكتروني.'}
+            </p>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+            <a
+              href="mailto:m@mkhateeb.com"
+              className="glow-btn"
+              style={{
+                padding: '10px 18px',
+                fontSize: '13.5px',
+                fontWeight: 800,
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                borderRadius: '11px',
+              }}
+            >
+              <Mail size={15} />
+              <span>m@mkhateeb.com</span>
+            </a>
+
+            <a
+              href="https://fit.mkhateeb.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="secondary-btn"
+              style={{
+                padding: '10px 16px',
+                fontSize: '13px',
+                fontWeight: 700,
+                textDecoration: 'none',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+                borderRadius: '11px',
+              }}
+            >
+              <Globe size={14} />
+              <span>fit.mkhateeb.com</span>
+              <ExternalLink size={12} />
+            </a>
+          </div>
+        </div>
+
         {/* CTA */}
         {onNavigateToWorkout && (
-          <div style={{ textAlign: 'center', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', borderRadius: '16px', padding: '28px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '14px' }}>
-            <h3 style={{ fontSize: '18px', fontWeight: '800', margin: 0 }}>
-              {isEn ? 'Experience the Power of BeastMode AI' : 'جرّب قوة BeastMode AI التدريبية الآن'}
+          <div
+            style={{
+              textAlign: 'center',
+              background: 'rgba(255,255,255,0.02)',
+              border: '1px solid var(--border-color)',
+              borderRadius: '16px',
+              padding: '24px',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: '12px',
+            }}
+          >
+            <h3 style={{ fontSize: '17px', fontWeight: 800, margin: 0 }}>
+              {isEn ? 'Ready to Start Training?' : 'جاهز لبدء تمرينك الآن؟'}
             </h3>
             <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: 0 }}>
-              {isEn ? 'Start tracking your workouts or build a brand-new AI routine in seconds.' : 'ابدأ تدريبك اليوم، تابع أوزانك، واصنع نسختك الأقوى والأفضل.'}
+              {isEn
+                ? 'Jump straight into your workout plan and log your next session in seconds.'
+                : 'انتقل مباشرة لخطتك الرياضية وابدأ تسجيل حصتك القادمة في ثوانٍ.'}
             </p>
             <button
               onClick={onNavigateToWorkout}
               className="glow-btn"
-              style={{ padding: '12px 28px', fontSize: '14px' }}
+              style={{ padding: '11px 26px', fontSize: '14px' }}
             >
               {isEn ? 'Go to My Workout Plan 🗓️' : 'الانتقال إلى خطتي الرياضية 🗓️'}
             </button>
           </div>
         )}
-
       </div>
     </div>
   );

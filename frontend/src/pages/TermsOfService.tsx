@@ -32,7 +32,7 @@ export const TermsOfService: React.FC<TermsProps> = ({ lang, onBack }) => {
               {isEn ? 'Terms of Service & Fitness Disclaimer' : 'شروط الاستخدام وإخلاء المسؤولية الرياضية والطبية'}
             </h1>
             <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
-              {isEn ? 'Last Updated: August 2026 • Please read carefully before training' : 'آخر تحديث: أغسطس 2026 • يرجى القراءة بعناية قبل بدء التمارين'}
+              {isEn ? 'Last Updated: November 2026 • Please read carefully before training' : 'آخر تحديث: نوفمبر 2026 • يرجى القراءة بعناية قبل بدء التمارين'}
             </p>
           </div>
         </div>
@@ -101,6 +101,27 @@ export const TermsOfService: React.FC<TermsProps> = ({ lang, onBack }) => {
               : 'تعتبر واجهة تطبيق BeastMode AI وخوارزميات الذكاء الاصطناعي والخرائط التشريحية ومكتبة التمارين الغنية التي تضم أكثر من 4,100 تمرين أصولاً رقمية محمية بموجب قوانين الملكية الفكرية وحقوق النشر البرمجية.'}
           </p>
         </section>
+
+        {/* Contact Note */}
+        <div style={{ background: 'rgba(6, 182, 212, 0.05)', border: '1px solid rgba(6, 182, 212, 0.2)', padding: '16px 20px', borderRadius: '12px', fontSize: '12.5px', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+          {isEn ? (
+            <>
+              For support, legal notices, or general inquiries, please contact{' '}
+              <a href="mailto:m@mkhateeb.com" style={{ color: 'var(--primary)', fontWeight: 700, textDecoration: 'none' }}>
+                m@mkhateeb.com
+              </a>{' '}
+              (Official website: <a href="https://fit.mkhateeb.com" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--secondary)', textDecoration: 'none' }}>fit.mkhateeb.com</a>).
+            </>
+          ) : (
+            <>
+              للاستفسارات أو الدعم الفني أو الملاحظات القانونية، يرجى التواصل عبر:{' '}
+              <a href="mailto:m@mkhateeb.com" style={{ color: 'var(--primary)', fontWeight: 700, textDecoration: 'none' }}>
+                m@mkhateeb.com
+              </a>{' '}
+              (الموقع الرسمي: <a href="https://fit.mkhateeb.com" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--secondary)', textDecoration: 'none' }}>fit.mkhateeb.com</a>).
+            </>
+          )}
+        </div>
 
       </div>
     </div>

@@ -32,7 +32,7 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ lang, onBack }) =>
               {isEn ? 'Privacy Policy & Data Security' : 'سياسة الخصوصية وأمان وحماية البيانات'}
             </h1>
             <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
-              {isEn ? 'Last Updated: August 2026 • Full Compliance with OWASP & GDPR Standards' : 'آخر تحديث: أغسطس 2026 • متوافق بالكامل مع معايير الأمان العالمية OWASP و GDPR'}
+              {isEn ? 'Last Updated: November 2026 • Full Compliance with OWASP & GDPR Standards' : 'آخر تحديث: نوفمبر 2026 • متوافق بالكامل مع معايير الأمان العالمية OWASP و GDPR'}
             </p>
           </div>
         </div>
@@ -106,9 +106,21 @@ export const PrivacyPolicy: React.FC<PrivacyPolicyProps> = ({ lang, onBack }) =>
         <div style={{ background: 'rgba(16, 185, 129, 0.05)', border: '1px solid rgba(16, 185, 129, 0.2)', padding: '16px 20px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '12px' }}>
           <CheckCircle2 size={20} color="var(--primary)" style={{ flexShrink: 0 }} />
           <p style={{ fontSize: '12.5px', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.6 }}>
-            {isEn
-              ? 'If you have any questions regarding your data privacy or wish to request an administrative audit, reach out directly through our BeastMode platform support.'
-              : 'إذا كان لديك أي استفسار حول خصوصية بياناتك أو ترغب في مراجعة أي تفاصيل، يمكنك التواصل معنا مباشرة من خلال منصة BeastMode.'}
+            {isEn ? (
+              <>
+                If you have any questions regarding your data privacy or wish to request an administrative audit, reach out directly at{' '}
+                <a href="mailto:m@mkhateeb.com" style={{ color: 'var(--primary)', fontWeight: 700, textDecoration: 'none' }}>
+                  m@mkhateeb.com
+                </a>.
+              </>
+            ) : (
+              <>
+                إذا كان لديك أي استفسار حول خصوصية بياناتك أو ترغب في مراجعة أي تفاصيل، يمكنك التواصل معنا مباشرة عبر البريد الإلكتروني:{' '}
+                <a href="mailto:m@mkhateeb.com" style={{ color: 'var(--primary)', fontWeight: 700, textDecoration: 'none' }}>
+                  m@mkhateeb.com
+                </a>
+              </>
+            )}
           </p>
         </div>
 

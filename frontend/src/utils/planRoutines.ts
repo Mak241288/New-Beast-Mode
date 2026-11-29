@@ -228,3 +228,59 @@ export function getSmartCooldownRoutine(focus = '', title = '', lang: 'ar' | 'en
     },
   ];
 }
+
+export function normalizeTimedReps(val: any): string {
+  if (!val) return '45s';
+  const s = String(val).trim().toLowerCase();
+
+  if (s.includes('20m') || s.includes('20 min') || s.includes('20 دقيق') || s === '20') return '20 mins';
+  if (s.includes('15m') || s.includes('15 min') || s.includes('15 دقيق') || s === '15') return '15 mins';
+  if (s.includes('10m') || s.includes('10 min') || s.includes('10 دقيق') || s === '10') return '10 mins';
+  if (s.includes('5m') || s.includes('5 min') || s.includes('5 دقيق') || s === '5') return '5 mins';
+  if (s.includes('2m') || s.includes('2 min') || s.includes('2 دقيق') || s.includes('دقيقتين') || s.includes('120') || s === '2') return '2 mins';
+  if (s.includes('90') || s.includes('1.5')) return '90s';
+  if (s.includes('60') || s.includes('1m') || s.includes('1 min') || s.includes('دقيقة واحدة') || s.includes('دقيق') || s === '60' || s === '1') return '60s';
+  if (s.includes('45') || s === '45s') return '45s';
+  if (s.includes('30') || s === '30s') return '30s';
+
+  return '45s';
+}
+
+export function normalizeRestSeconds(val: any): string {
+  const num = parseInt(String(val), 10) || 60;
+  if (num <= 35) return '30';
+  if (num <= 50) return '45';
+  if (num <= 75) return '60';
+  if (num <= 105) return '90';
+  if (num <= 150) return '120';
+  return '180';
+}
+
+export function normalizeEquipment(val: any): string {
+  if (!val) return 'Dumbbells';
+  const s = String(val).toLowerCase();
+  if (s.includes('وزن') || s.includes('bodyweight') || s.includes('body weight')) return 'Bodyweight';
+  if (s.includes('بار') || s.includes('barbell')) return 'Barbell';
+  if (s.includes('دمبل') || s.includes('دامبل') || s.includes('dumbbell')) return 'Dumbbells';
+  if (s.includes('كيبل') || s.includes('كابل') || s.includes('cable')) return 'Cable';
+  if (s.includes('جهاز كارديو') || s.includes('cardio machine') || s.includes('treadmill') || s.includes('bike')) return 'Cardio Machine';
+  if (s.includes('جهاز') || s.includes('أجهزة') || s.includes('machine')) return 'Machine';
+  return val;
+}
+
+export function normalizeTargetMuscle(val: any): string {
+  if (!val) return 'Chest';
+  const s = String(val).toLowerCase();
+  if (s.includes('صدر') || s.includes('chest')) return 'Chest';
+  if (s.includes('ظهر') || s.includes('back') || s.includes('lat')) return 'Back';
+  if (s.includes('كتف') || s.includes('أكتاف') || s.includes('shoulder') || s.includes('delt')) return 'Shoulders';
+  if (s.includes('خلفي') || s.includes('hamstring') || s.includes('glute')) return 'Hamstrings';
+  if (s.includes('أرجل') || s.includes('quad') || s.includes('leg') || s.includes('فخذ')) return 'Quadriceps';
+  if (s.includes('باي') || s.includes('bicep')) return 'Biceps';
+  if (s.includes('تراي') || s.includes('tricep')) return 'Triceps';
+  if (s.includes('بطن') || s.includes('abs') || s.includes('core')) return 'Abs';
+  if (s.includes('سمانة') || s.includes('calf') || s.includes('calves')) return 'Calves';
+  if (s.includes('كارديو') || s.includes('cardio') || s.includes('لياقة')) return 'Cardio';
+  if (s.includes('شامل') || s.includes('full')) return 'Full Body';
+  return val;
+}
