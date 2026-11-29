@@ -31,6 +31,11 @@ import {
 import type { PresetPlan } from '../utils/presetWorkoutPlans';
 import { createDefault7Days } from '../services/planService';
 import { cacheStore } from '../utils/cacheStore';
+import {
+  enrichParsedPlanWithCatalog,
+  inferPrimaryMuscleFromDay,
+  type ExerciseMatchSuggestion,
+} from '../utils/exerciseMatcher';
 import { useWorkoutSession } from '../context/WorkoutSessionContext';
 
 interface MyPlanProps {
@@ -135,7 +140,7 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
   const [manualSwapQuery, setManualSwapQuery] = useState<string>('');
 
   // Interactive Visual Exercise Picker State
-  const [showExercisePickerModal, setShowExercisePickerModal] = useState<{ dayIdx: number; exIdx?: number } | null>(null);
+  const [showExercisePickerModal, setShowExercisePickerModal] = useState<{ dayIdx: number; exIdx?: number; target?: 'plan' | 'builder' | 'import' } | null>(null);
   const [pickerMuscle, setPickerMuscle] = useState<string>('ALL');
   const [pickerEquipment, setPickerEquipment] = useState<string>('ALL');
   const [pickerQuery, setPickerQuery] = useState<string>('');
@@ -250,25 +255,31 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
     }
   };
 
-  const handleInlineAddExercise = async (dayIndex: number, exerciseItem: any) => {
-    if (!activePlan) return;
-    const updatedDays = [...(activePlan.dayWorkouts || activePlan.days || [])];
+  const handleInlineAddMultipleExercises = async (dayIndex: number, exerciseItems: any[]) => {
+    if (!activePlan || !Array.isArray(exerciseItems) || exerciseItems.length === 0) return;
+    const updatedDays = (activePlan.dayWorkouts || activePlan.days || []).map((d: any) => ({
+      ...d,
+      exercises: [...(d.exercises || [])],
+    }));
     const day = updatedDays.find((d: any) => d.dayIndex === dayIndex);
     if (!day) return;
-    const newEx = {
-      id: Date.now(),
+
+    const baseId = Date.now();
+    const mappedNew = exerciseItems.map((exerciseItem, idx) => ({
+      id: baseId + idx,
       name: lang === 'en' ? (exerciseItem.name_en || exerciseItem.name) : (exerciseItem.name_ar || exerciseItem.name_en || exerciseItem.name),
       targetMuscle: exerciseItem.muscle_en || exerciseItem.targetMuscle || 'Chest',
       category: exerciseItem.category || 'MAIN',
-      sets: 3,
-      reps: '10-12',
-      weight: exerciseItem.equipment_en || exerciseItem.equipment || 'Dumbbells',
-      restSeconds: 60,
-      exerciseTips: exerciseItem.instructions_ar || exerciseItem.instructions_en || '',
+      sets: exerciseItem.sets || 3,
+      reps: exerciseItem.reps || '10-12',
+      weight: exerciseItem.equipment_en || exerciseItem.weight || exerciseItem.equipment || 'Dumbbells',
+      restSeconds: exerciseItem.restSeconds || 60,
+      exerciseTips: exerciseItem.exerciseTips || exerciseItem.instructions_ar || exerciseItem.instructions_en || '',
       imageUrl: exerciseItem.image_url || exerciseItem.imageUrl || '',
       videoUrl: exerciseItem.video_url || exerciseItem.videoUrl || '',
-    };
-    day.exercises = [...(day.exercises || []), newEx];
+    }));
+
+    day.exercises = [...day.exercises, ...mappedNew];
     const updatedPlan = {
       ...activePlan,
       dayWorkouts: updatedDays,
@@ -281,8 +292,12 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
     try {
       await api.updatePlanFully(activePlan.id, updatedPlan, true);
     } catch (err) {
-      console.warn('Inline add error:', err);
+      console.warn('Inline batch add error:', err);
     }
+  };
+
+  const handleInlineAddExercise = async (dayIndex: number, exerciseItem: any) => {
+    return handleInlineAddMultipleExercises(dayIndex, [exerciseItem]);
   };
 
   const [customExForm, setCustomExForm] = useState({
@@ -560,6 +575,8 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
         exerciseTips: matchedTips,
         imageUrl: match.image_url || match.gif_url || '',
         videoUrl: match.video_url || '',
+        matchedCatalogId: match.id ?? matchedName,
+        matchStatus: 'matched',
       };
       setImportPreview({ ...importPreview, days: updatedDays });
     } else {
@@ -567,6 +584,54 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
         ? 'No matching exercise found in our database.' 
         : 'لم يتم العثور على تمرين مطابق في قاعدة البيانات.');
     }
+  };
+
+  const handleApplyInlineChip = (dayIdx: number, exIdx: number, suggestion: ExerciseMatchSuggestion) => {
+    if (!importPreview) return;
+    const updatedDays = importPreview.days.map((d: any, dI: number) =>
+      dI !== dayIdx
+        ? d
+        : {
+            ...d,
+            exercises: (d.exercises || []).map((ex: any, eI: number) =>
+              eI !== exIdx
+                ? ex
+                : {
+                    ...ex,
+                    name: suggestion.name,
+                    targetMuscle: suggestion.targetMuscle,
+                    weight: ex.weight && ex.weight !== 'As comfortable' ? ex.weight : suggestion.equipment,
+                    category: ex.category || suggestion.category,
+                    exerciseTips: suggestion.exerciseTips || ex.exerciseTips || '',
+                    imageUrl: suggestion.imageUrl,
+                    videoUrl: suggestion.videoUrl,
+                    matchedCatalogId: suggestion.id,
+                    matchStatus: 'matched',
+                  }
+            ),
+          }
+    );
+    setImportPreview({ ...importPreview, days: updatedDays });
+  };
+
+  const handleAutoMatchAllPreview = async () => {
+    if (!importPreview) return;
+    const catalog = libraryExercises.length > 0 ? libraryExercises : await api.getLibraryTree().catch(() => []);
+    if (!catalog.length) return;
+    const enriched = enrichParsedPlanWithCatalog(importPreview, catalog, lang);
+    setImportPreview(enriched);
+    toast.success(
+      lang === 'en'
+        ? `Matched ${enriched.matchStats.matched}/${enriched.matchStats.total} exercises with library! ⚡`
+        : `تمت مطابقة ${enriched.matchStats.matched} من ${enriched.matchStats.total} تمرين مع المكتبة تلقائياً! ⚡`
+    );
+  };
+
+  const handleOpenLibraryPickerForDay = (day: { title?: string; focusArea?: string }, dayIdx: number, target: 'plan' | 'import' = 'plan', exIdx?: number) => {
+    setPickerMuscle(inferPrimaryMuscleFromDay(day));
+    setPickerEquipment('ALL');
+    setPickerQuery('');
+    setShowExercisePickerModal({ dayIdx, exIdx, target });
   };
 
   const handleSmartFillActiveEx = async (ex: any) => {
@@ -1258,13 +1323,14 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
                             onClick={(e) => {
                               e.stopPropagation();
                               setSelectedDayIndex(dw.dayIndex);
-                              setAddingCustom(true);
+                              handleOpenLibraryPickerForDay(dw, dw.dayIndex - 1, 'plan');
                             }}
                             className="secondary-btn"
-                            style={{ padding: '6px 12px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px' }}
+                            style={{ padding: '6px 12px', fontSize: '11px', display: 'flex', alignItems: 'center', gap: '4px', borderColor: 'rgba(16, 185, 129, 0.35)', color: 'var(--primary)' }}
+                            title={lang === 'en' ? 'Pick multiple exercises from the 4,100+ library' : 'اختيار عدة تمارين من مكتبة +4,100 تمرين دفعة واحدة'}
                           >
                             <Plus size={12} />
-                            {t.addCustomEx}
+                            <span>{lang === 'en' ? 'Add from Library' : 'من المكتبة +'}</span>
                           </button>
                         </>
                       )}
@@ -1712,7 +1778,7 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
                           {isInlineEditing && (
                             <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
                               <button
-                                onClick={() => setShowExercisePickerModal({ dayIdx: dw.dayIndex - 1 })}
+                                onClick={() => handleOpenLibraryPickerForDay(dw, dw.dayIndex - 1, 'plan')}
                                 className="glow-btn"
                                 style={{
                                   width: '100%',
@@ -1727,7 +1793,7 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
                                 }}
                               >
                                 <Plus size={16} />
-                                <span>{lang === 'en' ? '+ Add Exercise to this Day' : '+ إضافة تمرين جديد لهذا اليوم'}</span>
+                                <span>{lang === 'en' ? '+ Add Exercises from Library (Multi-Select)' : '+ إضافة تمارين من المكتبة (اختيار متعدد)'}</span>
                               </button>
                             </div>
                           )}
@@ -1813,6 +1879,12 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
           handleSelectSuggestion={handleSelectSuggestion}
           handleUpdatePreviewEx={handleUpdatePreviewEx}
           handleSmartFillPreviewEx={handleSmartFillPreviewEx}
+          onApplyInlineChip={handleApplyInlineChip}
+          onAutoMatchAll={handleAutoMatchAllPreview}
+          onOpenLibraryPickerForPreview={(dayIdx, exIdx) => {
+            const targetDay = importPreview?.days?.[dayIdx];
+            handleOpenLibraryPickerForDay(targetDay || {}, dayIdx, 'import', exIdx);
+          }}
           onConfirmImport={handleConfirmImport}
           onFileUpload={handleFileUpload}
           importListText={importListText}
@@ -1988,8 +2060,25 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
           setPickerQuery={setPickerQuery}
           libraryExercises={libraryExercises}
           onSelectExercise={(selectedExData) => {
-            const { dayIdx, exIdx } = showExercisePickerModal;
-            if (showManualBuilder) {
+            const { dayIdx, exIdx, target } = showExercisePickerModal;
+            if (target === 'import' && importPreview) {
+              const updatedDays = importPreview.days.map((d: any, dI: number) => {
+                if (dI !== dayIdx) return d;
+                const list = [...(d.exercises || [])];
+                const mapped = {
+                  ...selectedExData,
+                  matchedCatalogId: selectedExData.id,
+                  matchStatus: 'matched',
+                };
+                if (exIdx !== undefined && list[exIdx]) {
+                  list[exIdx] = { ...list[exIdx], ...mapped };
+                } else {
+                  list.push(mapped);
+                }
+                return { ...d, exercises: list };
+              });
+              setImportPreview({ ...importPreview, days: updatedDays });
+            } else if (showManualBuilder) {
               const updated = [...manualDays];
               if (exIdx !== undefined && updated[dayIdx]?.exercises[exIdx]) {
                 updated[dayIdx].exercises[exIdx] = {
@@ -2016,20 +2105,31 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
             setShowExercisePickerModal(null);
           }}
           onSelectMultipleExercises={(selectedList) => {
-            const { dayIdx } = showExercisePickerModal;
-            if (showManualBuilder) {
+            const { dayIdx, target } = showExercisePickerModal;
+            if (target === 'import' && importPreview) {
+              const updatedDays = importPreview.days.map((d: any, dI: number) => {
+                if (dI !== dayIdx) return d;
+                const mappedBatch = selectedList.map((ex) => ({
+                  ...ex,
+                  matchedCatalogId: ex.id,
+                  matchStatus: 'matched',
+                }));
+                return { ...d, exercises: [...(d.exercises || []), ...mappedBatch] };
+              });
+              setImportPreview({ ...importPreview, days: updatedDays });
+            } else if (showManualBuilder) {
               const updated = [...manualDays];
               if (!updated[dayIdx].exercises) updated[dayIdx].exercises = [];
               updated[dayIdx].exercises.push(...selectedList);
               setManualDays(updated);
             } else if (activePlan) {
               const targetDayIndex = dayIdx + 1;
-              selectedList.forEach((ex) => handleInlineAddExercise(targetDayIndex, ex));
+              handleInlineAddMultipleExercises(targetDayIndex, selectedList);
             }
             toast.success(
               lang === 'en'
-                ? `Added ${selectedList.length} exercises to day! ⚡`
-                : `تمت إضافة ${selectedList.length} تمارين إلى اليوم بنجاح! ⚡`
+                ? `Added ${selectedList.length} exercises from library! ⚡`
+                : `تمت إضافة ${selectedList.length} تمارين من المكتبة دفعة واحدة! ⚡`
             );
             setShowExercisePickerModal(null);
           }}

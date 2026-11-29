@@ -32,7 +32,7 @@ export interface ManualPlanBuilderModalProps {
   setShowManualBuilder: React.Dispatch<React.SetStateAction<boolean>>;
   setManualSwapTarget: React.Dispatch<React.SetStateAction<any>>;
   setManualSwapQuery: React.Dispatch<React.SetStateAction<string>>;
-  setShowExercisePickerModal: React.Dispatch<React.SetStateAction<{ dayIdx: number; exIdx?: number } | null>>;
+  setShowExercisePickerModal: React.Dispatch<React.SetStateAction<{ dayIdx: number; exIdx?: number; target?: 'plan' | 'builder' | 'import' } | null>>;
   setPickerMuscle: React.Dispatch<React.SetStateAction<string>>;
   setPickerEquipment: React.Dispatch<React.SetStateAction<string>>;
   setPickerQuery: React.Dispatch<React.SetStateAction<string>>;

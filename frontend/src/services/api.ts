@@ -3,6 +3,8 @@ import { cacheStore } from '../utils/cacheStore';
 import { idbStore } from '../utils/idbStore';
 import { PRESET_WORKOUT_PLANS } from '../utils/presetWorkoutPlans';
 import { parseBulkWorkoutText } from '../utils/workoutParser';
+import { extractTextFromUploadedFile } from '../utils/docxExtractor';
+import { enrichParsedPlanWithCatalog, matchExerciseWithSuggestions } from '../utils/exerciseMatcher';
 import { planService } from './planService';
 
 // Module-level realtime channel & sync engine state
@@ -1674,7 +1676,10 @@ export const api = {
   },
 
   importBulkPlan: async (list: string, lang: string = 'ar', preview?: boolean): Promise<any> => {
-    const parsedPlan = parseBulkWorkoutText(list, lang === 'en' ? 'en' : 'ar');
+    const resolvedLang: 'ar' | 'en' = lang === 'en' ? 'en' : 'ar';
+    const rawParsed = parseBulkWorkoutText(list, resolvedLang);
+    const catalog = await api.getLibraryTree().catch(() => []);
+    const parsedPlan = enrichParsedPlanWithCatalog(rawParsed, catalog, resolvedLang);
     const totalExercises = parsedPlan.days.reduce((acc, d) => acc + (d.exercises?.length || 0), 0);
 
     if (preview) {
@@ -1690,24 +1695,16 @@ export const api = {
   },
 
   importFilePlan: async (fileBase64: string, fileName: string, lang: string = 'ar', preview?: boolean): Promise<any> => {
-    let decodedText = '';
-    try {
-      if (fileBase64.includes(',')) {
-        const base64Data = fileBase64.split(',')[1];
-        decodedText = decodeURIComponent(escape(atob(base64Data)));
-      } else {
-        decodedText = fileBase64;
-      }
-    } catch {
-      try {
-        const base64Data = fileBase64.includes(',') ? fileBase64.split(',')[1] : fileBase64;
-        decodedText = atob(base64Data);
-      } catch {
-        decodedText = fileName;
-      }
+    const extractedText = await extractTextFromUploadedFile(fileBase64, fileName);
+    if (!extractedText || !extractedText.trim()) {
+      throw new Error(
+        lang === 'en'
+          ? 'Could not extract readable text from the uploaded file. Please try .docx, .xlsx, .txt, or paste directly.'
+          : 'تعذر قراءة نص واضح من الملف المرفوع. جرّب ملف .docx أو .xlsx أو .txt أو الصق الجدول مباشرة.'
+      );
     }
 
-    return api.importBulkPlan(decodedText || fileName, lang, preview);
+    return api.importBulkPlan(extractedText, lang, preview);
   },
 
   saveStructuredPlan: async (plan: any, _lang: string = 'ar'): Promise<any> => {
@@ -1846,30 +1843,23 @@ export const api = {
 
   matchExerciseDatabase: async (name: string): Promise<any | null> => {
     if (!name || name.trim().length === 0) return null;
-    const clean = name.trim().toLowerCase()
-      .replace(/[أإآ]/g, 'ا')
-      .replace(/ة/g, 'ه')
-      .replace(/ى/g, 'ي')
-      .replace(/[\u064B-\u0652]/g, '');
-
     const catalog = await api.getLibraryTree();
-    
-    // 1. Exact match
-    const exact = catalog.find((item: any) => {
-      const itemAr = (item.name_ar || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
-      const itemEn = (item.name_en || '').toLowerCase();
-      return itemAr === clean || itemEn === name.trim().toLowerCase();
-    });
-    if (exact) return exact;
-
-    // 2. Substring match
-    const partial = catalog.find((item: any) => {
-      const itemAr = (item.name_ar || '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
-      const itemEn = (item.name_en || '').toLowerCase();
-      return itemAr.includes(clean) || clean.includes(itemAr) || itemEn.includes(name.trim().toLowerCase()) || name.trim().toLowerCase().includes(itemEn);
-    });
-
-    return partial || null;
+    const res = matchExerciseWithSuggestions(name, catalog, 'en');
+    const chosen = res.bestMatch || res.suggestions[0] || null;
+    if (!chosen) return null;
+    return catalog.find((item: any) => item.id === chosen.id) || {
+      id: chosen.id,
+      name_en: chosen.name_en,
+      name_ar: chosen.name_ar,
+      muscle_en: chosen.targetMuscle,
+      muscle_ar: chosen.targetMuscle,
+      equipment_en: chosen.equipment,
+      category: chosen.category,
+      image_url: chosen.imageUrl,
+      video_url: chosen.videoUrl,
+      instructions_en: chosen.exerciseTips,
+      instructions_ar: chosen.exerciseTips,
+    };
   },
 
   analyzePhysique: async (data: any) => {

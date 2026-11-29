@@ -1,5 +1,7 @@
 import React from 'react';
-import { Sparkles, Trash2, Upload } from 'lucide-react';
+import { CheckCircle2, Library, Search, Sparkles, Trash2, Upload, AlertTriangle } from 'lucide-react';
+import { ExerciseImage } from '../ExerciseImage';
+import type { ExerciseMatchSuggestion } from '../../utils/exerciseMatcher';
 
 interface ImportPlanModalProps {
   lang: 'ar' | 'en';
@@ -18,6 +20,9 @@ interface ImportPlanModalProps {
   handleSelectSuggestion: (item: any, mode: 'edit' | 'custom' | 'preview', dayIdx?: number, exIdx?: number) => void;
   handleUpdatePreviewEx: (dayIdx: number, exIdx: number, field: string, value: any) => void;
   handleSmartFillPreviewEx: (dayIdx: number, exIdx: number) => void;
+  onApplyInlineChip: (dayIdx: number, exIdx: number, suggestion: ExerciseMatchSuggestion) => void;
+  onAutoMatchAll: () => void;
+  onOpenLibraryPickerForPreview: (dayIdx: number, exIdx?: number) => void;
   onConfirmImport: () => void;
   onFileUpload: (e: React.ChangeEvent<HTMLInputElement>) => void;
   importListText: string;
@@ -48,6 +53,9 @@ export const ImportPlanModal: React.FC<ImportPlanModalProps> = ({
   handleSelectSuggestion,
   handleUpdatePreviewEx,
   handleSmartFillPreviewEx,
+  onApplyInlineChip,
+  onAutoMatchAll,
+  onOpenLibraryPickerForPreview,
   onConfirmImport,
   onFileUpload,
   importListText,
@@ -56,28 +64,127 @@ export const ImportPlanModal: React.FC<ImportPlanModalProps> = ({
   onClose,
   labels,
 }) => {
+  const isEn = lang === 'en';
+
+  // Compute live library match ratio across all preview days
+  const matchSummary = React.useMemo(() => {
+    if (!importPreview?.days) return { matched: 0, total: 0 };
+    let matched = 0;
+    let total = 0;
+    for (const d of importPreview.days) {
+      if (d.isRestDay || !Array.isArray(d.exercises)) continue;
+      for (const ex of d.exercises) {
+        total += 1;
+        if (ex.matchStatus === 'matched' || ex.matchedCatalogId || ex.imageUrl) {
+          matched += 1;
+        }
+      }
+    }
+    return { matched, total };
+  }, [importPreview]);
+
   return (
     <div
-      style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(5, 7, 16, 0.9)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }}
-      onClick={() => { if (!importLoading) onClose(); }}
+      style={{
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        background: 'rgba(5, 7, 16, 0.9)',
+        backdropFilter: 'blur(10px)',
+        zIndex: 1100,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '16px',
+      }}
+      onClick={() => {
+        if (!importLoading) onClose();
+      }}
     >
       <div
         className="glass-panel animated-fade"
-        style={{ width: '100%', maxWidth: importPreview ? '680px' : '500px', padding: '24px', border: '1px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '15px', maxHeight: '90vh' }}
+        style={{
+          width: '100%',
+          maxWidth: importPreview ? '780px' : '520px',
+          padding: '22px',
+          border: '1px solid var(--primary)',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '14px',
+          maxHeight: '92vh',
+          borderRadius: '20px',
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 style={{ fontSize: '18px', fontWeight: '800' }}>
-          {importPreview
-            ? (lang === 'en' ? 'Review & Edit Structured Workout Plan' : 'مراجعة وتعديل الجدول قبل الحفظ')
-            : labels.importBtn}
-        </h3>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <h3 style={{ fontSize: '18px', fontWeight: 800, margin: 0 }}>
+            {importPreview
+              ? isEn
+                ? 'Review & Match With Exercise Library'
+                : 'مراجعة ومطابقة الجدول مع مكتبة التمارين'
+              : labels.importBtn}
+          </h3>
+
+          {importPreview && matchSummary.total > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span
+                style={{
+                  fontSize: '11.5px',
+                  fontWeight: 800,
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  background:
+                    matchSummary.matched === matchSummary.total
+                      ? 'rgba(16, 185, 129, 0.14)'
+                      : 'rgba(245, 158, 11, 0.14)',
+                  border:
+                    matchSummary.matched === matchSummary.total
+                      ? '1px solid rgba(16, 185, 129, 0.4)'
+                      : '1px solid rgba(245, 158, 11, 0.4)',
+                  color: matchSummary.matched === matchSummary.total ? '#10b981' : '#f59e0b',
+                }}
+              >
+                {matchSummary.matched === matchSummary.total ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
+                <span>
+                  {isEn
+                    ? `${matchSummary.matched}/${matchSummary.total} Linked to Library`
+                    : `${matchSummary.matched} / ${matchSummary.total} مطابق من المكتبة`}
+                </span>
+              </span>
+
+              <button
+                type="button"
+                onClick={onAutoMatchAll}
+                className="secondary-btn"
+                style={{
+                  padding: '5px 10px',
+                  fontSize: '11.5px',
+                  borderRadius: '9px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px',
+                  borderColor: 'rgba(16, 185, 129, 0.35)',
+                  color: 'var(--primary)',
+                }}
+              >
+                <Sparkles size={13} />
+                <span>{isEn ? 'Auto-Match All' : 'مطابقة الكل ✨'}</span>
+              </button>
+            </div>
+          )}
+        </div>
 
         {importPreview ? (
-          // STEP 2: Preview & Edit structured plan before saving
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', overflowY: 'auto', flex: 1, paddingRight: '5px' }}>
+          // STEP 2: Preview, 1-Tap Library Chips & Batch Library Add
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto', flex: 1, paddingRight: '4px' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-              <label style={{ fontSize: '12px', fontWeight: '700' }}>
-                {lang === 'en' ? 'Workout Plan Title' : 'مسمى خطة التمارين'}
+              <label style={{ fontSize: '12px', fontWeight: 700 }}>
+                {isEn ? 'Workout Plan Title' : 'مسمى خطة التمارين'}
               </label>
               <input
                 type="text"
@@ -88,7 +195,7 @@ export const ImportPlanModal: React.FC<ImportPlanModalProps> = ({
             </div>
 
             {/* Auto fill remaining days checkbox */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '2px 0' }}>
               <input
                 type="checkbox"
                 id="toggle-fill-rest-days"
@@ -96,8 +203,8 @@ export const ImportPlanModal: React.FC<ImportPlanModalProps> = ({
                 onChange={(e) => onToggleFillRestDays(e.target.checked)}
                 style={{ width: '16px', height: '16px', cursor: 'pointer' }}
               />
-              <label htmlFor="toggle-fill-rest-days" style={{ fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}>
-                {lang === 'en' ? 'Fill remaining week days as rest days automatically' : 'إكمال باقي أيام الأسبوع كأيام راحة تلقائياً'}
+              <label htmlFor="toggle-fill-rest-days" style={{ fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}>
+                {isEn ? 'Fill remaining week days as rest days automatically' : 'إكمال باقي أيام الأسبوع كأيام راحة تلقائياً'}
               </label>
             </div>
 
@@ -105,15 +212,43 @@ export const ImportPlanModal: React.FC<ImportPlanModalProps> = ({
             <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '8px', borderBottom: '1px solid var(--border-color)' }}>
               {importPreview.days.map((day: any, dayIdx: number) => {
                 const isActive = day.dayIndex === previewDayIndex;
+                const dayUnmatched = (day.exercises || []).filter(
+                  (ex: any) => !(ex.matchStatus === 'matched' || ex.matchedCatalogId || ex.imageUrl)
+                ).length;
                 return (
                   <button
                     key={dayIdx}
                     type="button"
                     onClick={() => setPreviewDayIndex(day.dayIndex)}
                     className={isActive ? 'glow-btn' : 'secondary-btn'}
-                    style={{ padding: '6px 12px', fontSize: '12px', minWidth: '100px', justifyContent: 'center', borderRadius: '8px' }}
+                    style={{
+                      padding: '6px 12px',
+                      fontSize: '12px',
+                      minWidth: '108px',
+                      justifyContent: 'center',
+                      borderRadius: '9px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
                   >
-                    {lang === 'en' ? `Day ${day.dayIndex} (${getDayName(day.dayIndex)})` : `اليوم ${day.dayIndex} (${getDayName(day.dayIndex)})`}
+                    <span>
+                      {isEn ? `Day ${day.dayIndex} (${getDayName(day.dayIndex)})` : `اليوم ${day.dayIndex} (${getDayName(day.dayIndex)})`}
+                    </span>
+                    {!day.isRestDay && dayUnmatched > 0 && (
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 900,
+                          padding: '1px 5px',
+                          borderRadius: '999px',
+                          background: 'rgba(245, 158, 11, 0.25)',
+                          color: isActive ? '#060913' : '#f59e0b',
+                        }}
+                      >
+                        {dayUnmatched}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -126,11 +261,11 @@ export const ImportPlanModal: React.FC<ImportPlanModalProps> = ({
               const day = importPreview.days[dayIdx];
 
               return (
-                <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', borderRadius: '14px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
                       <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                        {lang === 'en' ? 'Day Title' : 'عنوان اليوم'}
+                        {isEn ? 'Day Title' : 'عنوان اليوم'}
                       </label>
                       <input
                         type="text"
@@ -158,181 +293,339 @@ export const ImportPlanModal: React.FC<ImportPlanModalProps> = ({
                           setImportPreview({ ...importPreview, days: updatedDays });
                         }}
                       />
-                      <label htmlFor={`preview-rest-${dayIdx}`} style={{ fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>
-                        {lang === 'en' ? 'Rest Day' : 'يوم راحة'}
+                      <label htmlFor={`preview-rest-${dayIdx}`} style={{ fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}>
+                        {isEn ? 'Rest Day' : 'يوم راحة'}
                       </label>
                     </div>
                   </div>
 
                   {day.isRestDay ? (
                     <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-secondary)', fontSize: '13px' }}>
-                      🧘‍♂️ {lang === 'en' ? 'Rest Day (No exercises)' : 'يوم راحة (بدون تمارين)'}
+                      🧘‍♂️ {isEn ? 'Rest Day (No exercises)' : 'يوم راحة (بدون تمارين)'}
                     </div>
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      <div className="table-scroll-container">
-                        <div style={{ minWidth: '560px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                            {lang === 'en' ? 'Exercises' : 'التمارين'}
-                          </label>
-                          {(day.exercises || []).map((ex: any, exIdx: number) => (
-                            <div key={exIdx} style={{ display: 'grid', gridTemplateColumns: '2.5fr 1fr 1.2fr 1.5fr auto auto', gap: '8px', alignItems: 'center', background: 'rgba(0,0,0,0.2)', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)', position: 'relative' }}>
-                              <div style={{ position: 'relative' }}>
-                                <input
-                                  type="text"
-                                  value={ex.name}
-                                  onChange={(e) => handleNameChange(e.target.value, 'preview', dayIdx, exIdx)}
-                                  onBlur={() => setTimeout(() => setPreviewSuggestions(null), 200)}
-                                  placeholder={lang === 'en' ? 'Exercise Name' : 'اسم التمرين'}
-                                  className="input-field"
-                                  style={{ fontSize: '12px', padding: '6px', width: '100%' }}
-                                />
-                                {previewSuggestions && previewSuggestions.dayIdx === dayIdx && previewSuggestions.exIdx === exIdx && previewSuggestions.list.length > 0 && (
-                                  <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#0e111a', border: '1px solid var(--border-color)', borderRadius: '8px', zIndex: 1200, maxHeight: '150px', overflowY: 'auto', marginTop: '4px' }}>
-                                    {previewSuggestions.list.map((item) => (
-                                      <div
-                                        key={item.id}
-                                        onClick={() => handleSelectSuggestion(item, 'preview', dayIdx, exIdx)}
-                                        style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: '1px solid rgba(255,255,255,0.05)', fontSize: '11px', color: 'var(--text-primary)' }}
-                                        onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.05)')}
-                                        onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                                      >
-                                        {lang === 'en' ? (item.name_en || item.name_ar) : (item.name_ar || item.name_en)}
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </div>
-                              <input
-                                type="number"
-                                value={ex.sets}
-                                onChange={(e) => handleUpdatePreviewEx(dayIdx, exIdx, 'sets', parseInt(e.target.value, 10) || 3)}
-                                placeholder="Sets"
-                                className="input-field"
-                                style={{ fontSize: '12px', padding: '6px', textAlign: 'center' }}
-                              />
-                              <input
-                                type="text"
-                                value={ex.reps}
-                                onChange={(e) => handleUpdatePreviewEx(dayIdx, exIdx, 'reps', e.target.value)}
-                                placeholder="Reps"
-                                className="input-field"
-                                style={{ fontSize: '12px', padding: '6px' }}
-                              />
-                              <input
-                                type="text"
-                                value={ex.targetMuscle}
-                                onChange={(e) => handleUpdatePreviewEx(dayIdx, exIdx, 'targetMuscle', e.target.value)}
-                                placeholder="Muscle"
-                                className="input-field"
-                                style={{ fontSize: '12px', padding: '6px' }}
-                              />
-                              <button
-                                type="button"
-                                onClick={() => handleSmartFillPreviewEx(dayIdx, exIdx)}
-                                className="secondary-btn"
-                                title={lang === 'en' ? 'Smart Match' : 'مطابقة ذكية'}
-                                style={{ padding: '6px 8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                              >
-                                <Sparkles size={12} color="var(--primary)" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const updatedDays = [...importPreview.days];
-                                  updatedDays[dayIdx].exercises.splice(exIdx, 1);
-                                  setImportPreview({ ...importPreview, days: updatedDays });
-                                }}
-                                style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '4px' }}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                        <label style={{ fontSize: '11.5px', color: 'var(--text-secondary)', fontWeight: 700 }}>
+                          {isEn ? `Exercises (${(day.exercises || []).length})` : `التمارين (${(day.exercises || []).length})`}
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => onOpenLibraryPickerForPreview(dayIdx)}
+                          className="glow-btn"
+                          style={{
+                            padding: '6px 12px',
+                            fontSize: '11.5px',
+                            borderRadius: '9px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          <Library size={13} />
+                          <span>{isEn ? '+ Add Multiple from Library' : '+ إضافة من المكتبة دفعة واحدة'}</span>
+                        </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const updatedDays = [...importPreview.days];
-                          if (!updatedDays[dayIdx].exercises) updatedDays[dayIdx].exercises = [];
-                          updatedDays[dayIdx].exercises.push({
-                            name: '',
-                            sets: 3,
-                            reps: '10 reps',
-                            targetMuscle: 'Custom',
-                          });
-                          setImportPreview({ ...importPreview, days: updatedDays });
-                        }}
-                        className="secondary-btn"
-                        style={{ padding: '6px 12px', fontSize: '12px', justifyContent: 'center', marginTop: '5px' }}
-                      >
-                        + {lang === 'en' ? 'Add Exercise' : 'إضافة تمرين'}
-                      </button>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        {(day.exercises || []).map((ex: any, exIdx: number) => {
+                          const isMatched = Boolean(ex.matchStatus === 'matched' || ex.matchedCatalogId || ex.imageUrl);
+                          const inlineChips: ExerciseMatchSuggestion[] = Array.isArray(ex.matchSuggestions)
+                            ? ex.matchSuggestions
+                            : [];
+
+                          return (
+                            <div
+                              key={exIdx}
+                              style={{
+                                background: isMatched ? 'rgba(16, 185, 129, 0.04)' : 'rgba(245, 158, 11, 0.05)',
+                                padding: '10px',
+                                borderRadius: '11px',
+                                border: isMatched
+                                  ? '1px solid rgba(16, 185, 129, 0.25)'
+                                  : '1px solid rgba(245, 158, 11, 0.35)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '8px',
+                              }}
+                            >
+                              <div className="table-scroll-container">
+                                <div
+                                  style={{
+                                    minWidth: '580px',
+                                    display: 'grid',
+                                    gridTemplateColumns: '38px 2.4fr 64px 86px 1.2fr auto auto auto',
+                                    gap: '7px',
+                                    alignItems: 'center',
+                                    position: 'relative',
+                                  }}
+                                >
+                                  {/* Thumbnail + match dot */}
+                                  <div style={{ position: 'relative', width: '36px', height: '36px', borderRadius: '8px', overflow: 'hidden', background: '#0e111a' }}>
+                                    <ExerciseImage
+                                      src={ex.imageUrl}
+                                      alt={ex.name || 'Exercise'}
+                                      muscle={ex.targetMuscle}
+                                    />
+                                    <span
+                                      title={isMatched ? (isEn ? 'Linked to Library' : 'مطابق من المكتبة') : (isEn ? 'Needs Review' : 'يحتاج اختيار من المكتبة')}
+                                      style={{
+                                        position: 'absolute',
+                                        bottom: '2px',
+                                        right: '2px',
+                                        width: '9px',
+                                        height: '9px',
+                                        borderRadius: '50%',
+                                        background: isMatched ? '#10b981' : '#f59e0b',
+                                        border: '1.5px solid #0b0f1c',
+                                      }}
+                                    />
+                                  </div>
+
+                                  <div style={{ position: 'relative' }}>
+                                    <input
+                                      type="text"
+                                      value={ex.name}
+                                      onChange={(e) => handleNameChange(e.target.value, 'preview', dayIdx, exIdx)}
+                                      onBlur={() => setTimeout(() => setPreviewSuggestions(null), 200)}
+                                      placeholder={isEn ? 'Exercise Name' : 'اسم التمرين'}
+                                      className="input-field"
+                                      style={{ fontSize: '12px', padding: '6px 8px', width: '100%' }}
+                                    />
+                                    {previewSuggestions && previewSuggestions.dayIdx === dayIdx && previewSuggestions.exIdx === exIdx && previewSuggestions.list.length > 0 && (
+                                      <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#0e111a', border: '1px solid var(--border-color)', borderRadius: '8px', zIndex: 1200, maxHeight: '150px', overflowY: 'auto', marginTop: '4px' }}>
+                                        {previewSuggestions.list.map((item) => (
+                                          <div
+                                            key={item.id}
+                                            onClick={() => handleSelectSuggestion(item, 'preview', dayIdx, exIdx)}
+                                            style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: '1px solid rgba(255,255,255,0.05)', fontSize: '11px', color: 'var(--text-primary)' }}
+                                            onMouseEnter={(e) => (e.currentTarget.style.background = 'rgba(255,255,255,0.05)')}
+                                            onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                                          >
+                                            {isEn ? (item.name_en || item.name_ar) : (item.name_ar || item.name_en)}
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  <input
+                                    type="number"
+                                    value={ex.sets}
+                                    onChange={(e) => handleUpdatePreviewEx(dayIdx, exIdx, 'sets', parseInt(e.target.value, 10) || 3)}
+                                    placeholder="Sets"
+                                    className="input-field"
+                                    style={{ fontSize: '12px', padding: '6px', textAlign: 'center' }}
+                                  />
+                                  <input
+                                    type="text"
+                                    value={ex.reps}
+                                    onChange={(e) => handleUpdatePreviewEx(dayIdx, exIdx, 'reps', e.target.value)}
+                                    placeholder="Reps"
+                                    className="input-field"
+                                    style={{ fontSize: '12px', padding: '6px' }}
+                                  />
+                                  <input
+                                    type="text"
+                                    value={ex.targetMuscle}
+                                    onChange={(e) => handleUpdatePreviewEx(dayIdx, exIdx, 'targetMuscle', e.target.value)}
+                                    placeholder="Muscle"
+                                    className="input-field"
+                                    style={{ fontSize: '12px', padding: '6px' }}
+                                  />
+
+                                  {/* Pick exact exercise from full 4,100+ library */}
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenLibraryPickerForPreview(dayIdx, exIdx)}
+                                    className="secondary-btn"
+                                    title={isEn ? 'Pick from Exercise Library' : 'اختيار من مكتبة التمارين'}
+                                    style={{ padding: '6px 8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                  >
+                                    <Search size={12} color="var(--secondary)" />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSmartFillPreviewEx(dayIdx, exIdx)}
+                                    className="secondary-btn"
+                                    title={isEn ? 'Smart Match' : 'مطابقة ذكية'}
+                                    style={{ padding: '6px 8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                                  >
+                                    <Sparkles size={12} color="var(--primary)" />
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const updatedDays = [...importPreview.days];
+                                      updatedDays[dayIdx].exercises.splice(exIdx, 1);
+                                      setImportPreview({ ...importPreview, days: updatedDays });
+                                    }}
+                                    style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '4px' }}
+                                    aria-label={isEn ? 'Remove exercise' : 'حذف التمرين'}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* Inline 1-Tap Library Suggestion Chips for unmatched / review rows */}
+                              {!isMatched && inlineChips.length > 0 && (
+                                <div
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                    flexWrap: 'wrap',
+                                    paddingTop: '4px',
+                                    borderTop: '1px dashed rgba(245, 158, 11, 0.25)',
+                                  }}
+                                >
+                                  <span style={{ fontSize: '10.5px', color: '#f59e0b', fontWeight: 700 }}>
+                                    {isEn ? '1-Tap Library Match:' : 'اختر من المكتبة بنقرة:'}
+                                  </span>
+                                  {inlineChips.map((chip) => (
+                                    <button
+                                      key={chip.id}
+                                      type="button"
+                                      onClick={() => onApplyInlineChip(dayIdx, exIdx, chip)}
+                                      className="secondary-btn"
+                                      style={{
+                                        padding: '3px 9px',
+                                        fontSize: '11px',
+                                        borderRadius: '999px',
+                                        borderColor: 'rgba(16, 185, 129, 0.35)',
+                                        background: 'rgba(16, 185, 129, 0.08)',
+                                        color: 'var(--text-primary)',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                      }}
+                                    >
+                                      <span style={{ color: '#10b981' }}>⚡</span>
+                                      <span>{chip.name}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
+                        <button
+                          type="button"
+                          onClick={() => onOpenLibraryPickerForPreview(dayIdx)}
+                          className="secondary-btn"
+                          style={{
+                            flex: 1,
+                            padding: '8px 12px',
+                            fontSize: '12px',
+                            justifyContent: 'center',
+                            borderColor: 'rgba(16, 185, 129, 0.35)',
+                            color: 'var(--primary)',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          <Library size={14} />
+                          <span>{isEn ? '+ Pick from Library (Multi-Select)' : '+ إضافة من المكتبة (اختيار متعدد)'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updatedDays = [...importPreview.days];
+                            if (!updatedDays[dayIdx].exercises) updatedDays[dayIdx].exercises = [];
+                            updatedDays[dayIdx].exercises.push({
+                              name: '',
+                              sets: 3,
+                              reps: '10-12',
+                              targetMuscle: 'Custom',
+                              matchStatus: 'review',
+                            });
+                            setImportPreview({ ...importPreview, days: updatedDays });
+                          }}
+                          className="secondary-btn"
+                          style={{ padding: '8px 12px', fontSize: '12px', justifyContent: 'center' }}
+                        >
+                          + {isEn ? 'Empty Row' : 'سطر يدوي'}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
               );
             })()}
 
-            <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+            <div style={{ display: 'flex', gap: '10px', marginTop: '6px' }}>
               <button onClick={onConfirmImport} disabled={importLoading} className="glow-btn" style={{ flex: 1, justifyContent: 'center' }}>
-                {importLoading ? labels.loading : (lang === 'en' ? 'Save & Activate Plan' : 'تأكيد وحفظ الجدول ⚡')}
+                {importLoading ? labels.loading : isEn ? 'Save & Activate Plan ⚡' : 'تأكيد وحفظ الجدول ⚡'}
               </button>
               <button onClick={() => setImportPreview(null)} className="secondary-btn" style={{ flex: 1, justifyContent: 'center' }}>
-                {lang === 'en' ? 'Back / Edit Text' : 'الرجوع لتعديل النص'}
+                {isEn ? 'Back / Edit Text' : 'الرجوع لتعديل النص'}
               </button>
             </div>
           </div>
         ) : (
-          // STEP 1: Paste Text or Upload File
+          // STEP 1: Paste Text or Upload File (.docx, .xlsx, .txt, .csv)
           <>
-            {/* File Upload Zone */}
-            <div style={{ border: '2px dashed var(--border-color)', borderRadius: '12px', padding: '20px', textAlign: 'center', cursor: 'pointer', position: 'relative', background: 'rgba(255,255,255,0.01)' }}>
+            <div style={{ border: '2px dashed var(--border-color)', borderRadius: '14px', padding: '20px', textAlign: 'center', cursor: 'pointer', position: 'relative', background: 'rgba(255,255,255,0.015)' }}>
               <Upload size={28} color="var(--primary)" style={{ margin: '0 auto 8px' }} />
-              <p style={{ fontSize: '12px', fontWeight: '700', margin: '4px 0' }}>
+              <p style={{ fontSize: '13px', fontWeight: 800, margin: '4px 0' }}>
                 {fileLoading
-                  ? (lang === 'en' ? 'AI reading file...' : 'جاري تحليل وقراءة الملف بالذكاء الاصطناعي...')
-                  : (lang === 'en' ? 'Upload .txt, .docx, or .xlsx file' : 'ارفع ملف نصي، وورد، أو إكسل')}
+                  ? isEn
+                    ? 'Reading file & matching with 4,100+ library...'
+                    : 'جاري قراءة الملف ومطابقة التمارين مع المكتبة...'
+                  : isEn
+                    ? 'Upload Word (.docx), Excel (.xlsx), .txt, or .csv'
+                    : 'ارفع ملف Word (.docx)، Excel (.xlsx)، نص (.txt) أو CSV'}
               </p>
-              <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>
-                {lang === 'en' ? 'AI will automatically parse and distribute to days' : 'سيقوم الذكاء الاصطناعي بالتحليل والتوزيع التلقائي على الأيام'}
+              <span style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
+                {isEn
+                  ? 'Automatically extracts tables/text & links exercises to our 4,100+ library'
+                  : 'يستخرج الجداول والنصوص تلقائياً ويطابق كل التمارين مع مكتبة +4,100 تمرين'}
               </span>
               <input
                 type="file"
-                accept=".txt,.docx,.xlsx"
+                accept=".txt,.csv,.docx,.xlsx"
                 onChange={onFileUpload}
                 disabled={fileLoading || importLoading}
                 style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, cursor: 'pointer' }}
               />
             </div>
 
-            <div style={{ textAlign: 'center', fontSize: '10px', color: 'var(--text-muted)', fontWeight: 'bold' }}>
-              {lang === 'en' ? '— OR PASTE TEXT DIRECTLY —' : '— أو الصق نصوص التمارين مباشرة —'}
+            <div style={{ textAlign: 'center', fontSize: '10.5px', color: 'var(--text-muted)', fontWeight: 700 }}>
+              {isEn ? '— OR PASTE TEXT / WORD TABLE DIRECTLY —' : '— أو الصق جدولك مباشرة من وورد أو واتساب —'}
             </div>
 
-            <p style={{ fontSize: '11px', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
-              {lang === 'en'
-                ? 'Paste your workout routine in any format. Supports "Day 1:", "Monday", "Exercise | Sets | Reps | Muscle", "Exercise: 3 sets 12 reps", and "Rest":'
-                : 'الصق جدولك بأي صيغة (مثل "اليوم 1:" أو "السبت"، وصيغة "اسم التمرين | 4 | 10-12 | صدر" أو "سكوات: 3 جولات 12 تكرار" أو "راحة"): '}
+            <p style={{ fontSize: '11.5px', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.55 }}>
+              {isEn
+                ? 'Paste in any format (e.g. "Day 1: Push", "Incline DB Press 4x10", "Bench Press | 4 | 10-12 | Chest"). Every exercise is auto-matched with the library.'
+                : 'الصق بأي صيغة (مثل "اليوم 1: صدر وتراي" أو "بنش برس بالبار | 4 | 10-12" أو "Incline DB Press 3x12") وسيتم ربط كل تمرين بالمكتبة تلقائياً.'}
             </p>
 
             <textarea
               className="input-field"
-              rows={9}
+              rows={8}
               style={{ fontFamily: 'monospace', fontSize: '12px', resize: 'vertical' }}
-              placeholder={lang === 'en'
-                ? 'Day 1: Chest & Triceps\nBench Press | 4 | 10-12 | Chest\nIncline DB Press: 3 sets of 12 reps\nTricep Dips 3x12\n\nDay 2: Back & Biceps\nLat Pulldown | 4 | 12 | Back\nBarbell Row: 3x10\n\nDay 3: Rest'
-                : 'اليوم 1: صدر وترايسبس\nبنش برس بالبار | 4 | 10-12 | صدر\nضغط دمبلز مائل: 3 جولات 12 تكرار\nترايسبس بالكيبل 3 × 12\n\nاليوم 2: ظهر وبايسبس\nسحب عالي للظهر | 4 | 12 | ظهر\nتجديف بالبار: 3 جولات 10 تكرار\n\nاليوم 3: راحة واستشفاء'}
+              placeholder={
+                isEn
+                  ? 'Day 1: Chest & Triceps\nBench Press | 4 | 10-12 | Chest\nIncline DB Press 3x12\nTricep Pushdown 3x12\n\nDay 2: Back & Biceps\nLat Pulldown | 4 | 12 | Back\nBarbell Row 3x10\n\nDay 3: Rest'
+                  : 'اليوم 1: صدر وترايسبس\nبنش برس بالبار | 4 | 10-12\nضغط دمبل مائل 3 × 12\nترايسبس بالكيبل 3 × 12\n\nاليوم 2: ظهر وبايسبس\nسحب عالي للظهر | 4 | 12\nتجديف بالبار 3 × 10\n\nاليوم 3: راحة'
+              }
               value={importListText}
               onChange={(e) => setImportListText(e.target.value)}
             />
             <div style={{ display: 'flex', gap: '10px' }}>
               <button onClick={onImportBulk} disabled={importLoading || fileLoading} className="glow-btn" style={{ flex: 1, justifyContent: 'center' }}>
-                {importLoading ? labels.loading : (lang === 'en' ? 'Parse & Import' : 'تحليل وحفظ الجدول ⚡')}
+                {importLoading ? labels.loading : isEn ? 'Parse & Auto-Match Library ⚡' : 'تحليل ومطابقة مع المكتبة ⚡'}
               </button>
-              <button onClick={onClose} className="secondary-btn" style={{ flex: 1, justifyContent: 'center' }}>{labels.cancel}</button>
+              <button onClick={onClose} className="secondary-btn" style={{ flex: 1, justifyContent: 'center' }}>
+                {labels.cancel}
+              </button>
             </div>
           </>
         )}
