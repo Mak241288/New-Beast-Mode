@@ -317,6 +317,8 @@ export async function saveCloudState(
 
   let supabaseError: string | undefined;
   let tableNotReady = false;
+  const jwtBytes = typeof session?.access_token === 'string' ? session.access_token.length : 0;
+  const jwtHint = jwtBytes > 6000 ? ` [JWT oversized: ${jwtBytes}B]` : '';
 
   // Path 1: Direct Supabase `public.user_cloud_state` (24/7, ~200ms, zero Cold Start)
   if (session?.user?.id) {
@@ -403,7 +405,7 @@ export async function saveCloudState(
     }
 
     const backendErr = backendRes?.error || undefined;
-    const combined = [supabaseError, backendErr].filter(Boolean).join(' | ') || 'Cloud save unverified';
+    const combined = ([supabaseError, backendErr].filter(Boolean).join(' | ') || 'Cloud save unverified') + jwtHint;
     return {
       saved: false,
       verified: false,
@@ -412,7 +414,7 @@ export async function saveCloudState(
       error: combined,
     };
   } catch (err: any) {
-    const combined = [supabaseError, err?.message].filter(Boolean).join(' | ') || 'Cloud save failed';
+    const combined = ([supabaseError, err?.message].filter(Boolean).join(' | ') || 'Cloud save failed') + jwtHint;
     return {
       saved: false,
       verified: false,

@@ -1362,7 +1362,8 @@ export const api = {
     if (savedVerified) {
       clearSyncPending(['profile']);
     } else {
-      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending', saveError || lastBackendError || 'Cloud save unverified');
+      const combinedErr = [saveError, lastBackendError].filter(Boolean).join(' | ') || 'Cloud save unverified';
+      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending', combinedErr);
     }
 
     if (typeof window !== 'undefined') {
