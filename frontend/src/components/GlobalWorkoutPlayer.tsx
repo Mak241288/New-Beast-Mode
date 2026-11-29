@@ -15,6 +15,7 @@ import { PlateCalculatorPopover } from './PlateCalculatorPopover';
 import { StoryProgressBar } from './StoryProgressBar';
 import { getExerciseHistoryAndSuggestion } from '../utils/progressiveOverload';
 import { getDailyRecovery, saveDailyRecovery } from '../utils/recoveryTracker';
+import { calculateSessionMetrics } from '../utils/workoutMetrics';
 import { useWakeLock } from '../hooks/useWakeLock';
 import { confirmAction } from '../utils/confirmDialog';
 import { 
@@ -1499,22 +1500,25 @@ export const GlobalWorkoutPlayer: React.FC<GlobalWorkoutPlayerProps> = ({ lang =
       />
 
       {/* 🎉 Post-Workout Celebration Confetti HUD */}
-      {state.showSummaryModal && (
-        <PostWorkoutConfettiModal
-          isOpen={state.showSummaryModal}
-          onClose={closeSummaryModal}
-          lang={lang as any}
-          summary={{
-            workoutTitle: state.dayData?.title || (isAr ? 'جلسة التدريب' : 'Workout Session'),
-            totalVolumeKg: 8400,
-            caloriesBurned: Math.round((state.totalElapsedSeconds / 60) * 8.5) || 380,
-            durationMinutes: Math.round(state.totalElapsedSeconds / 60) || 45,
-            exercisesCompleted: exercises.length,
-            setsCompleted: Object.values(state.setLogs || {}).reduce((acc, sets) => acc + (sets?.filter(s => s.completed)?.length || 0), 0),
-            streakDays: 1,
-          }}
-        />
-      )}
+      {state.showSummaryModal && (() => {
+        const liveMetrics = calculateSessionMetrics(state.setLogs, state.totalElapsedSeconds);
+        return (
+          <PostWorkoutConfettiModal
+            isOpen={state.showSummaryModal}
+            onClose={closeSummaryModal}
+            lang={lang as any}
+            summary={{
+              workoutTitle: state.dayData?.title || (isAr ? 'جلسة التدريب' : 'Workout Session'),
+              totalVolumeKg: liveMetrics.totalVolumeKg,
+              caloriesBurned: liveMetrics.caloriesBurned,
+              durationMinutes: liveMetrics.durationMinutes,
+              exercisesCompleted: exercises.length,
+              setsCompleted: liveMetrics.completedSets,
+              streakDays: 1,
+            }}
+          />
+        );
+      })()}
 
       {/* 🔀 Busy Gym Smart Swap Drawer */}
       {showQuickSwapModal && (

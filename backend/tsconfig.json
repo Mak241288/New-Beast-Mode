@@ -22,5 +22,15 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*"]
+  "include": ["src/**/*"],
+  "exclude": [
+    "src/scripts/apply_*.ts",
+    "src/scripts/deduplicate_*.ts",
+    "src/scripts/enable_*.ts",
+    "src/scripts/enrich_*.ts",
+    "src/scripts/fetch_*.ts",
+    "src/scripts/migrate_*.ts",
+    "src/scripts/standardize_*.ts",
+    "src/scripts/sync_*.ts"
+  ]
 }

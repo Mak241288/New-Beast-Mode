@@ -1065,7 +1065,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ lang, onNavigate, user }) 
                   {t.burnedCalories}
                 </span>
                 <span style={{ fontSize: '15px', fontWeight: '900', color: '#f59e0b' }}>
-                  {((stats?.totalWorkoutsCompleted || 0) * 380).toLocaleString()} <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>kcal</span>
+                  {(computedSummaryStats.totalWorkouts * 380).toLocaleString()} <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>kcal</span>
                 </span>
               </div>
             </div>
@@ -1079,7 +1079,7 @@ export const Dashboard: React.FC<DashboardProps> = ({ lang, onNavigate, user }) 
                   {t.totalMinutes}
                 </span>
                 <span style={{ fontSize: '15px', fontWeight: '900', color: '#00d2ff' }}>
-                  {((stats?.totalWorkoutsCompleted || 0) * 45)} <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>{lang === 'en' ? 'min' : 'دقيقة'}</span>
+                  {computedSummaryStats.totalMinutes} <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>{lang === 'en' ? 'min' : 'دقيقة'}</span>
                 </span>
               </div>
             </div>
@@ -1104,77 +1104,6 @@ export const Dashboard: React.FC<DashboardProps> = ({ lang, onNavigate, user }) 
             lang={lang}
             onOpenFullModal={() => setShowRecoveryModal(true)}
           />
-
-          {/* Top Widgets Row: Streak, Workouts, Minutes, Exercises */}
-          <div className="grid-responsive-4col">
-            {/* Streak Counter */}
-            <div
-              onClick={() => setShowRecoveryModal(true)}
-              className="glass-panel"
-              style={{
-                padding: '20px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '15px',
-                cursor: 'pointer',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
-                transition: 'all 0.2s ease',
-              }}
-              title={lang === 'en' ? 'Click to view Recovery & Streak Badges' : 'انقر لعرض الاستشفاء وشارات الالتزام'}
-            >
-              <div style={{ background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', padding: '12px', borderRadius: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <Flame size={28} />
-              </div>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{lang === 'en' ? 'Workout Streak' : 'أيام الالتزام'}</span>
-                  <span style={{ fontSize: '9px', padding: '1px 5px', borderRadius: '6px', background: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', fontWeight: 'bold' }}>🏅</span>
-                </div>
-                <h2 style={{ fontSize: '22px', fontWeight: '900', color: '#ef4444', marginTop: '2px', whiteSpace: 'nowrap' }}>
-                  {computedSummaryStats.streak} {lang === 'en' ? 'Days' : 'يوم'}
-                </h2>
-              </div>
-            </div>
-
-            {/* Total Workouts */}
-            <div className="glass-panel" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '15px' }}>
-              <div style={{ background: 'rgba(59, 130, 246, 0.1)', color: '#3b82f6', padding: '12px', borderRadius: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <Dumbbell size={28} />
-              </div>
-              <div>
-                <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{lang === 'en' ? 'Total Workouts' : 'إجمالي الحصص'}</span>
-                <h2 style={{ fontSize: '22px', fontWeight: '900', color: '#3b82f6', marginTop: '2px', whiteSpace: 'nowrap' }}>
-                  {computedSummaryStats.totalWorkouts} {lang === 'en' ? 'Sessions' : 'حصة'}
-                </h2>
-              </div>
-            </div>
-
-            {/* Estimated Minutes */}
-            <div className="glass-panel" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '15px' }}>
-              <div style={{ background: 'rgba(245, 158, 11, 0.1)', color: '#f59e0b', padding: '12px', borderRadius: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <Timer size={28} />
-              </div>
-              <div>
-                <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{lang === 'en' ? 'Estimated Minutes' : 'دقائق التمرين'}</span>
-                <h2 style={{ fontSize: '22px', fontWeight: '900', color: '#f59e0b', marginTop: '2px', whiteSpace: 'nowrap' }}>
-                  {computedSummaryStats.totalMinutes} {lang === 'en' ? 'Min' : 'دقيقة'}
-                </h2>
-              </div>
-            </div>
-
-            {/* Completed Exercises */}
-            <div className="glass-panel" style={{ padding: '20px', display: 'flex', alignItems: 'center', gap: '15px' }}>
-              <div style={{ background: 'rgba(16, 185, 129, 0.1)', color: '#10b981', padding: '12px', borderRadius: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                <Award size={28} />
-              </div>
-              <div>
-                <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{lang === 'en' ? 'Completed Exercises' : 'التمارين المنجزة'}</span>
-                <h2 style={{ fontSize: '22px', fontWeight: '900', color: '#10b981', marginTop: '2px', whiteSpace: 'nowrap' }}>
-                  {computedSummaryStats.totalExercises} {lang === 'en' ? 'Exs' : 'تمرين'}
-                </h2>
-              </div>
-            </div>
-          </div>
 
           {/* Smart Nutrition & Macro Coach Card */}
           {quickNutrition && (

@@ -237,9 +237,13 @@ export const PostWorkoutConfettiModal: React.FC<PostWorkoutConfettiModalProps> =
               <span style={{ fontSize: '11px', fontWeight: '700' }}>{isEn ? 'Total Volume' : 'الوزن المرفوع'}</span>
             </div>
             <span className="num-display" style={{ fontSize: '26px', fontWeight: '900', color: '#fff' }}>
-              {summary.totalVolumeKg > 0 ? summary.totalVolumeKg.toLocaleString() : '8,400'}
+              {summary.totalVolumeKg > 0 ? summary.totalVolumeKg.toLocaleString() : (isEn ? 'BW' : 'جسم')}
             </span>
-            <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{isEn ? 'KG Lifted' : 'كجم مجموع الجولات'}</span>
+            <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+              {summary.totalVolumeKg > 0
+                ? (isEn ? 'KG Lifted' : 'كجم مجموع الجولات')
+                : (isEn ? 'Bodyweight Session' : 'تمرين بوزن الجسم')}
+            </span>
           </div>
 
           {/* Calories */}
@@ -260,7 +264,7 @@ export const PostWorkoutConfettiModal: React.FC<PostWorkoutConfettiModalProps> =
               <span style={{ fontSize: '11px', fontWeight: '700' }}>{isEn ? 'Calories Burned' : 'السعرات المحروقة'}</span>
             </div>
             <span className="num-display" style={{ fontSize: '26px', fontWeight: '900', color: '#fff' }}>
-              {summary.caloriesBurned > 0 ? summary.caloriesBurned : '450'}
+              {Math.max(0, summary.caloriesBurned)}
             </span>
             <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{isEn ? 'kcal estimated' : 'سعرة حرارية'}</span>
           </div>
@@ -283,7 +287,7 @@ export const PostWorkoutConfettiModal: React.FC<PostWorkoutConfettiModalProps> =
               <span style={{ fontSize: '11px', fontWeight: '700' }}>{isEn ? 'Workout Time' : 'مدة الحصة'}</span>
             </div>
             <span className="num-display" style={{ fontSize: '26px', fontWeight: '900', color: '#fff' }}>
-              {summary.durationMinutes > 0 ? summary.durationMinutes : '48'}
+              {Math.max(0, summary.durationMinutes)}
             </span>
             <span style={{ fontSize: '10px', color: 'var(--text-muted)' }}>{isEn ? 'Minutes' : 'دقيقة'}</span>
           </div>

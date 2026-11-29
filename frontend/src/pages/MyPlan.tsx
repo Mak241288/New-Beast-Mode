@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { toast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
 import { api } from '../services/api';
-import { Edit2, Edit3, Trash2, ArrowLeftRight, Plus, Upload, History, Sparkles, AlertCircle, Info, RefreshCw, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Printer, Download, Dumbbell, Copy, Timer, Crown, Layers, Share2, Calendar, Search } from 'lucide-react';
+import { Edit2, Edit3, Trash2, ArrowLeftRight, Plus, Sparkles, AlertCircle, Info, ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Dumbbell, Copy, Timer, Calendar, Search } from 'lucide-react';
 import { translations } from '../utils/translations';
 import { MuscleWikiModal } from '../components/MuscleWikiModal';
 import { ExerciseImage } from '../components/ExerciseImage';
@@ -13,10 +13,21 @@ import { DynamicWarmupModal } from '../components/DynamicWarmupModal';
 import { PlanHistoryModal } from '../components/plan/PlanHistoryModal';
 import { PlanExerciseSwapModal } from '../components/plan/PlanExerciseSwapModal';
 import { ExercisePickerModal } from '../components/plan/ExercisePickerModal';
+import { EditPlanExerciseModal } from '../components/plan/EditPlanExerciseModal';
+import { PlanQuickSwapModal } from '../components/plan/PlanQuickSwapModal';
+import { AddCustomExerciseModal } from '../components/plan/AddCustomExerciseModal';
+import { ImportPlanModal } from '../components/plan/ImportPlanModal';
+import { PlanToolsHeader } from '../components/plan/PlanToolsHeader';
+import {
+  getDayName as getDayNameForLang,
+  getEstimatedDuration as getEstimatedDurationForLang,
+  getRestTime as getRestTimeForLang,
+  getSmartCooldownRoutine as getSmartCooldownRoutineForLang,
+  getSmartWarmupRoutine as getSmartWarmupRoutineForLang,
+} from '../utils/planRoutines';
 import type { PresetPlan } from '../utils/presetWorkoutPlans';
 import { createDefault7Days } from '../services/planService';
 import { cacheStore } from '../utils/cacheStore';
-import { exportWorkoutPlanToCSV } from '../utils/exportUtils';
 import { useWorkoutSession } from '../context/WorkoutSessionContext';
 
 interface MyPlanProps {
@@ -131,149 +142,8 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
   const [inlineSavedToast, setInlineSavedToast] = useState<boolean>(false);
 
   // Smart Warmup & Cooldown Routines mapped to Focus Area
-  const getSmartWarmupRoutine = (focus: string = '', title: string = '') => {
-    const text = `${focus} ${title}`.toLowerCase();
-    const isLower = text.includes('leg') || text.includes('أرجل') || text.includes('قرفصاء') || text.includes('فخذ') || text.includes('squat');
-    const isCore = text.includes('ab') || text.includes('بطن') || text.includes('core') || text.includes('كور');
-
-    if (isLower) {
-      return [
-        {
-          name: lang === 'en' ? 'Standing Hip Circles (Warmup)' : 'دوائر الورك لليونة الحوض (إحماء)',
-          targetMuscle: 'Glutes',
-          category: 'WARMUP',
-          sets: 1,
-          reps: '45s',
-          weight: 'Bodyweight',
-          exerciseTips: lang === 'en' ? 'Rotate hips in slow wide circles to lubricate joints.' : 'تدوير الحوض في دوائر واسعة وبطيئة لتليين المفاصل وتفادي الإصابات.',
-          imageUrl: 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/master/exercises/Ankle_Circles/0.jpg',
-          videoUrl: 'https://www.youtube.com/results?search_query=Hip+circles+mobility+warmup'
-        },
-        {
-          name: lang === 'en' ? 'Bodyweight Air Squats (Warmup)' : 'سكوات بوزن الجسم لتنشيط الأرجل (إحماء)',
-          targetMuscle: 'Quadriceps',
-          category: 'WARMUP',
-          sets: 1,
-          reps: '15',
-          weight: 'Bodyweight',
-          exerciseTips: lang === 'en' ? 'Perform smooth squats to prime quads and knees.' : 'أداء نزول وصعود انسيابي لضخ الدم في عضلات الفخذ والمفاصل.',
-          imageUrl: 'https://images.unsplash.com/photo-1574680096145-d05b474e2155?w=500',
-          videoUrl: 'https://www.youtube.com/results?search_query=bodyweight+air+squat+warmup'
-        }
-      ];
-    }
-
-    if (isCore) {
-      return [
-        {
-          name: lang === 'en' ? 'Cat-Cow Mobility Stretch (Warmup)' : 'إطالة القطة والبقرة لمرونة الظهر (إحماء)',
-          targetMuscle: 'Back',
-          category: 'WARMUP',
-          sets: 1,
-          reps: '60s',
-          weight: 'Bodyweight',
-          exerciseTips: lang === 'en' ? 'Alternate arching and rounding your spine.' : 'تقويس وتمديد فقرات الظهر بالتناوب لزيادة المرونة وتنشيط الكور.',
-          imageUrl: 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?w=500',
-          videoUrl: 'https://www.youtube.com/results?search_query=cat+cow+stretch+warmup'
-        },
-        {
-          name: lang === 'en' ? 'Jumping Jacks (Cardio Activation)' : 'القفز وفتح الرجلين لرفع النبض (إحماء)',
-          targetMuscle: 'Full Body',
-          category: 'WARMUP',
-          sets: 1,
-          reps: '60s',
-          weight: 'Bodyweight',
-          exerciseTips: lang === 'en' ? 'Elevate heart rate and body temperature.' : 'رفع نبضات القلب وتهيئة كامل عضلات الجسم للحرق.',
-          imageUrl: 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/master/exercises/Jumping_Jacks/0.jpg',
-          videoUrl: 'https://www.youtube.com/results?search_query=jumping+jacks+warmup'
-        }
-      ];
-    }
-
-    // Default: Upper Body / Push / Pull
-    return [
-      {
-        name: lang === 'en' ? 'Arm Circles & Rotator Cuff (Warmup)' : 'دوائر الذراعين وتنشيط الكتف (إحماء)',
-        targetMuscle: 'Shoulders',
-        category: 'WARMUP',
-        sets: 1,
-        reps: '45s',
-        weight: 'Bodyweight',
-        exerciseTips: lang === 'en' ? 'Make small then large circles to warm up shoulder capsules.' : 'عمل دوائر للأمام والخلف لتسخين مفصل الكتف والأوتار الحساسة.',
-        imageUrl: 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/master/exercises/Arm_Circles/0.jpg',
-        videoUrl: 'https://www.youtube.com/results?search_query=Arm+circles+rotator+cuff+warmup'
-      },
-      {
-        name: lang === 'en' ? 'Jumping Jacks (Full Body Activation)' : 'القفز وفتح الرجلين (إحماء عام لرفع الحرارة)',
-        targetMuscle: 'Full Body',
-        category: 'WARMUP',
-        sets: 1,
-        reps: '60s',
-        weight: 'Bodyweight',
-        exerciseTips: lang === 'en' ? 'Raise heart rate and prepare nervous system.' : 'تنشيط الدورة الدموية والجهاز العصبي قبل بدء الأوزان.',
-        imageUrl: 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/master/exercises/Jumping_Jacks/0.jpg',
-        videoUrl: 'https://www.youtube.com/results?search_query=Jumping+Jacks+warmup'
-      }
-    ];
-  };
-
-  const getSmartCooldownRoutine = (focus: string = '', title: string = '') => {
-    const text = `${focus} ${title}`.toLowerCase();
-    const isLower = text.includes('leg') || text.includes('أرجل') || text.includes('قرفصاء') || text.includes('فخذ') || text.includes('squat');
-
-    if (isLower) {
-      return [
-        {
-          name: lang === 'en' ? 'Lying Glute & Hamstring Stretch' : 'إطالة الأرداف والفخذ الخلفي مستلقياً (استشفاء)',
-          targetMuscle: 'Glutes',
-          category: 'COOLDOWN',
-          sets: 1,
-          reps: '45s/leg',
-          weight: 'Bodyweight',
-          exerciseTips: lang === 'en' ? 'Relieve tension in glutes and sciatic nerve.' : 'تفكيك الشد في عضلات المؤخرة والعصب الوركي بعد مجهود الأرجل.',
-          imageUrl: 'https://images.unsplash.com/photo-1518611012118-696072aa579a?w=500',
-          videoUrl: 'https://www.youtube.com/results?search_query=lying+glute+stretch+recovery'
-        },
-        {
-          name: lang === 'en' ? 'Wall Calf Stretch & Ankle Relief' : 'إطالة السمانة على الحائط (استشفاء)',
-          targetMuscle: 'Calves',
-          category: 'COOLDOWN',
-          sets: 1,
-          reps: '40s/leg',
-          weight: 'Bodyweight',
-          exerciseTips: lang === 'en' ? 'Static stretch for gastrocnemius & Achilles tendon.' : 'استطالة ثابتة لعضلة السمانة وأوتار القدم لتهدئة الشد العضلي.',
-          imageUrl: 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?w=500',
-          videoUrl: 'https://www.youtube.com/results?search_query=wall+calf+stretch'
-        }
-      ];
-    }
-
-    // Default: Upper Body / Back / Chest
-    return [
-      {
-        name: lang === 'en' ? 'Behind Head Chest & Shoulder Stretch' : 'إطالة الصدر والكتف خلف الرأس (استشفاء)',
-        targetMuscle: 'Chest',
-        category: 'COOLDOWN',
-        sets: 1,
-        reps: '45s',
-        weight: 'Bodyweight',
-        exerciseTips: lang === 'en' ? 'Clasp hands behind head and gently open chest.' : 'شبك اليدين خلف الرأس وفتح الصدر بلطف للاسترخاء.',
-        imageUrl: 'https://raw.githubusercontent.com/yuhonas/free-exercise-db/master/exercises/Chest_Stretch/0.jpg',
-        videoUrl: 'https://www.youtube.com/results?search_query=behind+head+chest+stretch'
-      },
-      {
-        name: lang === 'en' ? 'Seated Overhead Lat & Spine Stretch' : 'الإطالة العلوية للظهر والعمود الفقري (استشفاء)',
-        targetMuscle: 'Back',
-        category: 'COOLDOWN',
-        sets: 1,
-        reps: '45s',
-        weight: 'Bodyweight',
-        exerciseTips: lang === 'en' ? 'Lengthen spine and decompress upper back.' : 'تمديد فقرات الظهر وتفكيك الضغط بعد أوزان السحب والدفع.',
-        imageUrl: 'https://images.unsplash.com/photo-1518611012118-696072aa579a?w=500',
-        videoUrl: 'https://www.youtube.com/results?search_query=seated+lat+stretch+recovery'
-      }
-    ];
-  };
+  const getSmartWarmupRoutine = (focus = '', title = '') => getSmartWarmupRoutineForLang(focus, title, lang);
+  const getSmartCooldownRoutine = (focus = '', title = '') => getSmartCooldownRoutineForLang(focus, title, lang);
 
   const handleAddWarmupToDay = async (dw: any) => {
     const routine = getSmartWarmupRoutine(dw.focusArea, dw.title);
@@ -558,45 +428,9 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
     }
   };
 
-  const getDayName = (index: number) => {
-    const daysEn = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const daysAr = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-    const normalized = ((index - 1) % 7 + 7) % 7;
-    return lang === 'en' ? daysEn[normalized] : daysAr[normalized];
-  };
-
-  const getRestTime = (ex: any) => {
-    if (!ex) return lang === 'en' ? '90s' : '90 ثانية';
-    if (ex.restSeconds !== undefined && ex.restSeconds !== null && String(ex.restSeconds).trim() !== '') {
-      const s = parseInt(String(ex.restSeconds));
-      if (s === 0) return lang === 'en' ? 'None' : 'بدون';
-      return `${s} ${lang === 'en' ? 's' : 'ثانية'}`;
-    }
-    if (ex.rest && String(ex.rest).trim()) {
-      return String(ex.rest);
-    }
-    const tips = typeof ex.exerciseTips === 'string'
-      ? ex.exerciseTips
-      : (typeof ex.exerciseTips === 'object' && ex.exerciseTips !== null ? JSON.stringify(ex.exerciseTips) : String(ex.exerciseTips || ''));
-    if (tips) {
-      const match = tips.match(/(?:راحة|Rest|rest)[:\s]*(\d+)\s*(?:s|ثانية|seconds|sec)?/i);
-      if (match && match[1]) {
-        return `${match[1]} ${lang === 'en' ? 's' : 'ثانية'}`;
-      }
-    }
-    const cat = String(ex.category || '').toUpperCase();
-    if (cat === 'WARMUP' || cat === 'COOLDOWN' || cat === 'STRETCH') return lang === 'en' ? '15s' : '15 ثانية';
-    if (cat === 'HIIT' || cat === 'CARDIO') return lang === 'en' ? '30s' : '30 ثانية';
-    if (cat === 'YOGA' || cat === 'PILATES') return lang === 'en' ? 'None' : 'بدون';
-    return lang === 'en' ? '90s' : '90 ثانية';
-  };
-
-  const getEstimatedDuration = (dw: any) => {
-    if (dw.isRestDay) return lang === 'en' ? '0 mins' : '0 دقيقة';
-    const count = dw.exercises ? dw.exercises.length : 0;
-    const mins = count * 8 + 10;
-    return lang === 'en' ? `${mins} mins` : `${mins} دقيقة`;
-  };
+  const getDayName = (index: number) => getDayNameForLang(index, lang);
+  const getRestTime = (ex: any) => getRestTimeForLang(ex, lang);
+  const getEstimatedDuration = (dw: any) => getEstimatedDurationForLang(dw, lang);
 
   const toggleDayExpanded = (dayIndex: number) => {
     setExpandedDays(prev => ({
@@ -1350,167 +1184,24 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
       )}
 
       {/* Title & Action Panel */}
-      <div className="glass-panel" style={{ padding: '24px', marginBottom: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '15px' }}>
-        <div>
-          <h1 style={{ fontSize: '22px', fontWeight: '800' }}>
-            {lang === 'en' ? 'My Weekly Workout Plan 🗓️' : 'خطة تمارين الأسبوع 🗓️'}
-          </h1>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '13px', marginTop: '2px' }}>
-            {activePlan ? activePlan.title : (lang === 'en' ? 'No active workout routine' : 'لا يوجد برنامج رياضي نشط')}
-          </p>
-        </div>
-
-        {/* Clean Segmented Quick Tools */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-end', width: '100%' }}>
-          {/* Main Action Bar */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-            {activePlan?.dayWorkouts && activePlan.dayWorkouts.some((dw: any) => !dw.isRestDay && dw.exercises?.length > 0) && (
-              <button
-                onClick={() => {
-                  const todayDay = activePlan.dayWorkouts.find((dw: any) => !dw.isRestDay && dw.exercises?.length > 0);
-                  if (todayDay) handleStartWorkoutSession(todayDay);
-                }}
-                className="glow-btn"
-                style={{ padding: '8px 16px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 'bold' }}
-              >
-                <span>⚡</span>
-                <span>{lang === 'en' ? "Start Today's Workout ▶️" : 'بدء تمرين اليوم ▶️'}</span>
-              </button>
-            )}
-
-            <button
-              onClick={() => handleOpenManualBuilder()}
-              className={activePlan?.dayWorkouts?.some((dw: any) => !dw.isRestDay && dw.exercises?.length > 0) ? "secondary-btn" : "glow-btn"}
-              style={{ padding: '8px 16px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 'bold' }}
-            >
-              <Plus size={15} />
-              <span>{lang === 'en' ? 'Custom Plan Architect ✍️' : 'تصميم جدول يدوي ✍️'}</span>
-            </button>
-            
-            <button
-              onClick={() => setShowPresetPlansModal(true)}
-              className="secondary-btn"
-              style={{ padding: '8px 14px', fontSize: '12.5px', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 'bold', borderColor: 'rgba(245, 158, 11, 0.4)', color: '#f59e0b' }}
-            >
-              <Crown size={15} color="#f59e0b" />
-              <span>{lang === 'en' ? 'Pro Plans 👑' : 'الخطط الجاهزة 👑'}</span>
-            </button>
-
-            <button
-              onClick={() => setShowToolsDrawer(!showToolsDrawer)}
-              className="secondary-btn"
-              style={{
-                padding: '8px 14px',
-                fontSize: '12.5px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontWeight: 'bold',
-                borderColor: showToolsDrawer ? 'var(--primary)' : 'var(--border-color)',
-                background: showToolsDrawer ? 'rgba(0, 210, 255, 0.1)' : 'transparent',
-                color: showToolsDrawer ? 'var(--primary)' : 'var(--text-primary)',
-              }}
-            >
-              <Layers size={15} color="var(--secondary)" />
-              <span>{lang === 'en' ? 'Tools & Management ⚙️' : 'أدوات وإدارة الجداول ⚙️'}</span>
-              <ChevronDown size={14} style={{ transform: showToolsDrawer ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }} />
-            </button>
-          </div>
-
-          {/* Collapsible Unified Tools Drawer */}
-          {showToolsDrawer && (
-            <div
-              className="glass-panel plan-tools-toolbar animated-fade"
-              style={{
-                width: '100%',
-                padding: '14px 18px',
-                borderRadius: '14px',
-                border: '1px solid var(--border-color)',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-                gap: '8px',
-                boxShadow: 'var(--glass-shadow)',
-              }}
-            >
-              <button
-                onClick={() => { fetchHistory(); setShowMultiPlanModal(true); }}
-                className="secondary-btn"
-                style={{ padding: '8px 10px', fontSize: '12px', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Layers size={13} color="var(--secondary)" />
-                <span>{lang === 'en' ? `My Plans (${historyList.length || 1})` : `إدارة جداولي (${historyList.length || 1})`}</span>
-              </button>
-
-              <button
-                onClick={handleRegeneratePlan}
-                className="secondary-btn"
-                style={{ padding: '8px 10px', fontSize: '12px', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '6px' }}
-              >
-                <RefreshCw size={13} />
-                <span>{lang === 'en' ? 'Regenerate' : 'إعادة توليد ⚡'}</span>
-              </button>
-
-              <button
-                onClick={handleUpgradePlan}
-                className="secondary-btn"
-                style={{ padding: '8px 10px', fontSize: '12px', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Sparkles size={13} color="#f59e0b" />
-                <span>{lang === 'en' ? 'AI Upgrade' : 'ترقية AI ✨'}</span>
-              </button>
-
-              <button
-                onClick={() => setShowImport(true)}
-                className="secondary-btn"
-                style={{ padding: '8px 10px', fontSize: '12px', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '6px' }}
-              >
-                <Upload size={13} />
-                <span>{t.importBtn}</span>
-              </button>
-
-              <button
-                onClick={() => { setShowHistory(true); fetchHistory(); }}
-                className="secondary-btn"
-                style={{ padding: '8px 10px', fontSize: '12px', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '6px' }}
-              >
-                <History size={13} />
-                <span>{t.historyBtn}</span>
-              </button>
-
-              {activePlan && (
-                <>
-                  <button
-                    onClick={() => exportWorkoutPlanToCSV(activePlan, lang)}
-                    className="secondary-btn"
-                    style={{ padding: '8px 10px', fontSize: '12px', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '6px' }}
-                  >
-                    <Download size={13} />
-                    <span>CSV 📊</span>
-                  </button>
-
-                  <button
-                    onClick={handleShareToWhatsApp}
-                    className="secondary-btn"
-                    style={{ padding: '8px 10px', fontSize: '12px', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '6px', color: '#25D366', borderColor: 'rgba(37, 211, 102, 0.3)' }}
-                  >
-                    <Share2 size={13} />
-                    <span>WhatsApp 📲</span>
-                  </button>
-
-                  <button
-                    onClick={handlePrintWorkoutPlan}
-                    className="secondary-btn"
-                    style={{ padding: '8px 10px', fontSize: '12px', justifyContent: 'center', display: 'flex', alignItems: 'center', gap: '6px' }}
-                  >
-                    <Printer size={13} />
-                    <span>{lang === 'en' ? 'Print' : 'طباعة 🖨️'}</span>
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
+      <PlanToolsHeader
+        lang={lang}
+        activePlan={activePlan}
+        historyCount={historyList.length}
+        showToolsDrawer={showToolsDrawer}
+        setShowToolsDrawer={setShowToolsDrawer}
+        onStartTodayWorkout={handleStartWorkoutSession}
+        onOpenManualBuilder={() => handleOpenManualBuilder()}
+        onOpenPresetPlans={() => setShowPresetPlansModal(true)}
+        onOpenMultiPlan={() => { fetchHistory(); setShowMultiPlanModal(true); }}
+        onRegeneratePlan={handleRegeneratePlan}
+        onUpgradePlan={handleUpgradePlan}
+        onOpenImport={() => setShowImport(true)}
+        onOpenHistory={() => { setShowHistory(true); fetchHistory(); }}
+        onShareWhatsApp={handleShareToWhatsApp}
+        onPrintPlan={handlePrintWorkoutPlan}
+        labels={{ importBtn: t.importBtn, historyBtn: t.historyBtn }}
+      />
 
       {loading && (
         <div style={{ textAlign: 'center', padding: '50px', fontSize: '18px' }}>
@@ -2106,846 +1797,83 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
 
       {/* PRO ATHLETIC QUICK EDIT EXERCISE MODAL */}
       {editingExercise && (
-        <div
-          style={{
-            position: 'fixed',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            background: 'rgba(5, 7, 16, 0.88)',
-            backdropFilter: 'blur(16px)',
-            WebkitBackdropFilter: 'blur(16px)',
-            zIndex: 1100,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '16px',
-          }}
-          onClick={() => setEditingExercise(null)}
-        >
-          <form
-            onSubmit={handleEditExerciseSubmit}
-            className="glass-panel animated-fade"
-            style={{
-              width: '100%',
-              maxWidth: '520px',
-              maxHeight: '92vh',
-              overflowY: 'auto',
-              padding: '24px',
-              border: '1px solid var(--primary)',
-              boxShadow: '0 20px 60px rgba(0,0,0,0.8), 0 0 30px var(--primary-glow)',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-              borderRadius: '20px',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header & Exercise Title */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
-              <div>
-                <h3 style={{ fontSize: '17px', fontWeight: '800', margin: 0, color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span>⚡</span>
-                  <span>{lang === 'en' ? 'Quick Exercise Editor' : 'محرر التمرين السريع والذكي'}</span>
-                </h3>
-                <span style={{ fontSize: '11.5px', color: 'var(--text-secondary)' }}>
-                  {lang === 'en' ? 'Customize role, sets, duration, and rest interval' : 'تعديل نوع التمرين، الجولات، الوقت وفترة الراحة'}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingExercise(null)}
-                className="secondary-btn"
-                style={{ width: '32px', height: '32px', borderRadius: '50%', padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* 1. Category / Role Segmented Selection */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--text-secondary)' }}>
-                🏷️ {lang === 'en' ? 'Exercise Role & Category:' : 'نوع ودور التمرين في الحصة:'}
-              </label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '8px' }}>
-                {[
-                  { id: 'IRON', labelAr: '🏋️ أساسي / حديد', labelEn: '🏋️ Main / Iron', color: 'var(--primary)', bg: 'rgba(204,255,0,0.1)' },
-                  { id: 'WARMUP', labelAr: '🔥 إحماء وتفعيل', labelEn: '🔥 Warm-up', color: '#f59e0b', bg: 'rgba(245,158,11,0.12)' },
-                  { id: 'COOLDOWN', labelAr: '🧊 استشفاء وإطالة', labelEn: '🧊 Recovery / Stretch', color: '#06b6d4', bg: 'rgba(6,182,212,0.12)' },
-                  { id: 'CARDIO', labelAr: '🏃 كارديو ولياقة', labelEn: '🏃 Cardio', color: '#10b981', bg: 'rgba(16,185,129,0.12)' },
-                  { id: 'HIIT', labelAr: '⚡ HIIT حارق', labelEn: '⚡ HIIT Burn', color: '#ec4899', bg: 'rgba(236,72,153,0.12)' },
-                  { id: 'CALISTHENICS', labelAr: '🤸 وزن الجسم', labelEn: '🤸 Calisthenics', color: '#8b5cf6', bg: 'rgba(139,92,246,0.12)' },
-                ].map((cat) => {
-                  const isSelected = (editingExercise.category || 'IRON').toUpperCase() === cat.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setEditingExercise({ ...editingExercise, category: cat.id })}
-                      style={{
-                        padding: '8px 10px',
-                        fontSize: '11.5px',
-                        fontWeight: isSelected ? '800' : '600',
-                        borderRadius: '10px',
-                        cursor: 'pointer',
-                        textAlign: 'center',
-                        border: isSelected ? `2px solid ${cat.color}` : '1px solid var(--border-color)',
-                        background: isSelected ? cat.bg : 'rgba(255,255,255,0.02)',
-                        color: isSelected ? cat.color : 'var(--text-secondary)',
-                        transition: 'all 0.15s ease',
-                      }}
-                    >
-                      {lang === 'en' ? cat.labelEn : cat.labelAr}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 2. Exercise Name & Autocomplete Suggestions */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', position: 'relative' }}>
-              <label style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--text-secondary)' }}>
-                ✍️ {lang === 'en' ? 'Exercise Name:' : 'اسم التمرين:'}
-              </label>
-              <input
-                type="text"
-                value={editingExercise.name}
-                onChange={(e) => handleNameChange(e.target.value, 'edit')}
-                onBlur={() => setTimeout(() => setEditSuggestions([]), 200)}
-                className="input-field"
-                required
-                style={{ fontSize: '13px', padding: '10px 14px' }}
-              />
-              {editSuggestions.length > 0 && (
-                <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '10px', zIndex: 1200, maxHeight: '160px', overflowY: 'auto', marginTop: '4px', boxShadow: '0 10px 30px rgba(0,0,0,0.4)' }}>
-                  {editSuggestions.map((item) => (
-                    <div
-                      key={item.id}
-                      onClick={() => handleSelectSuggestion(item, 'edit')}
-                      style={{ padding: '9px 12px', cursor: 'pointer', borderBottom: '1px solid var(--border-color)', fontSize: '12px', color: 'var(--text-primary)' }}
-                      onMouseEnter={(e) => e.currentTarget.style.background = 'var(--bg-card-hover)'}
-                      onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-                    >
-                      {lang === 'en' ? (item.name_en || item.name_ar) : (item.name_ar || item.name_en)}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* 3. Sets & Reps/Duration Fast Controls */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-              {/* Sets Fast Counter */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--text-secondary)' }}>
-                  🔄 {t.sets}
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setEditingExercise({ ...editingExercise, sets: Math.max(1, (editingExercise.sets || 3) - 1) })}
-                    className="secondary-btn"
-                    style={{ width: '36px', height: '36px', borderRadius: '8px', padding: 0, fontSize: '16px', fontWeight: 'bold' }}
-                  >
-                    -
-                  </button>
-                  <input
-                    type="number"
-                    value={editingExercise.sets}
-                    onChange={(e) => setEditingExercise({ ...editingExercise, sets: parseInt(e.target.value) || 1 })}
-                    className="input-field num-display"
-                    style={{ textAlign: 'center', fontSize: '15px', fontWeight: 'bold', flex: 1, padding: '8px' }}
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setEditingExercise({ ...editingExercise, sets: (editingExercise.sets || 3) + 1 })}
-                    className="secondary-btn"
-                    style={{ width: '36px', height: '36px', borderRadius: '8px', padding: 0, fontSize: '16px', fontWeight: 'bold' }}
-                  >
-                    +
-                  </button>
-                </div>
-                {/* Sets Quick Presets */}
-                <div style={{ display: 'flex', gap: '4px', marginTop: '2px' }}>
-                  {[2, 3, 4, 5].map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => setEditingExercise({ ...editingExercise, sets: s })}
-                      className="secondary-btn"
-                      style={{ flex: 1, padding: '3px 0', fontSize: '11px', borderRadius: '6px', opacity: editingExercise.sets === s ? 1 : 0.6, borderColor: editingExercise.sets === s ? 'var(--primary)' : undefined }}
-                    >
-                      {s}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Reps vs Duration (Timed) */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <label style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--text-secondary)' }}>
-                    🔢 {t.reps} / ⏱️ {lang === 'en' ? 'Duration' : 'الوقت'}
-                  </label>
-                </div>
-                <input
-                  type="text"
-                  value={editingExercise.reps}
-                  onChange={(e) => setEditingExercise({ ...editingExercise, reps: e.target.value })}
-                  className="input-field num-display"
-                  placeholder="10-12 or 45s"
-                  required
-                  style={{ fontSize: '13px', padding: '8px 12px' }}
-                />
-                {/* Quick Reps / Time Presets */}
-                <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '2px' }}>
-                  {['8-10', '10-12', '12-15', '30s', '45s', '60s', 'Max'].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setEditingExercise({ ...editingExercise, reps: preset })}
-                      className="secondary-btn"
-                      style={{ padding: '3px 6px', fontSize: '10.5px', borderRadius: '6px', opacity: editingExercise.reps === preset ? 1 : 0.6, borderColor: editingExercise.reps === preset ? 'var(--primary)' : undefined }}
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Rest Interval Fast Selector */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--text-secondary)' }}>
-                ⏱️ {lang === 'en' ? 'Rest Time Between Sets:' : 'فترة الراحة بين الجولات:'}
-              </label>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                {[
-                  { label: '0s (بدون)', val: 0, text: '0s' },
-                  { label: '15s', val: 15, text: '15s' },
-                  { label: '30s', val: 30, text: '30s' },
-                  { label: '45s', val: 45, text: '45s' },
-                  { label: '60s', val: 60, text: '60s' },
-                  { label: '90s', val: 90, text: '90s' },
-                  { label: '120s (2د)', val: 120, text: '120s' },
-                  { label: '180s (3د)', val: 180, text: '180s' },
-                ].map((item) => {
-                  const currentRestStr = getRestTime(editingExercise);
-                  const isCurrent = currentRestStr.includes(String(item.val)) || (item.val === 0 && currentRestStr === 'None');
-                  return (
-                    <button
-                      key={item.label}
-                      type="button"
-                      onClick={() => {
-                        const rawTips = typeof editingExercise.exerciseTips === 'string'
-                          ? editingExercise.exerciseTips
-                          : (typeof editingExercise.exerciseTips === 'object' && editingExercise.exerciseTips !== null ? JSON.stringify(editingExercise.exerciseTips) : String(editingExercise.exerciseTips || ''));
-                        const cleanTips = rawTips.replace(/(?:راحة|Rest|rest)[:\s]*\d+\s*(?:s|ثانية|seconds|sec)?\s*[|•-]?\s*/gi, '').trim();
-                        const newTips = item.val > 0
-                          ? `Rest: ${item.val}s ${cleanTips ? `| ${cleanTips}` : ''}`
-                          : cleanTips;
-                        setEditingExercise({
-                          ...editingExercise,
-                          exerciseTips: newTips,
-                          restSeconds: item.val,
-                          rest: item.text,
-                        });
-                      }}
-                      className="secondary-btn"
-                      style={{
-                        padding: '5px 8px',
-                        fontSize: '11px',
-                        borderRadius: '8px',
-                        borderColor: isCurrent ? 'var(--primary)' : undefined,
-                        background: isCurrent ? 'var(--primary-glow)' : undefined,
-                        color: isCurrent ? '#fff' : undefined,
-                        fontWeight: isCurrent ? 'bold' : 'normal',
-                      }}
-                    >
-                      {item.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 5. Suggested Weight */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--text-secondary)' }}>
-                ⚖️ {t.weight}
-              </label>
-              <input
-                type="text"
-                value={editingExercise.weight || ''}
-                onChange={(e) => setEditingExercise({ ...editingExercise, weight: e.target.value })}
-                className="input-field"
-                placeholder={lang === 'en' ? 'e.g. 20kg, Dumbbells, Bodyweight' : 'مثال: 20kg، دمبلز، وزن الجسم'}
-                style={{ fontSize: '13px', padding: '8px 12px' }}
-              />
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                {['Bodyweight', 'Dumbbells', 'Barbell', 'Cable', 'Machine', '15kg', '20kg'].map((w) => (
-                  <button
-                    key={w}
-                    type="button"
-                    onClick={() => setEditingExercise({ ...editingExercise, weight: w })}
-                    className="secondary-btn"
-                    style={{ padding: '3px 8px', fontSize: '10.5px', borderRadius: '6px' }}
-                  >
-                    {w}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* 6. Form Tips */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label style={{ fontSize: '12px', fontWeight: 'bold', color: 'var(--text-secondary)' }}>
-                💡 {t.perfTip}
-              </label>
-              <textarea
-                value={editingExercise.exerciseTips || ''}
-                onChange={(e) => setEditingExercise({ ...editingExercise, exerciseTips: e.target.value })}
-                className="input-field"
-                style={{ minHeight: '65px', resize: 'vertical', fontSize: '12px' }}
-                placeholder={lang === 'en' ? 'Form advice, rest notes, cadence...' : 'توجيهات التكنيك، ملاحظات الراحة، سرعة الحركة...'}
-              />
-            </div>
-
-            {/* Footer Actions */}
-            <div style={{ display: 'flex', gap: '10px', marginTop: '8px', borderTop: '1px solid var(--border-color)', paddingTop: '14px' }}>
-              <button
-                type="button"
-                onClick={() => setEditingExercise(null)}
-                className="secondary-btn"
-                style={{ flex: 1, justifyContent: 'center', padding: '12px', borderRadius: '10px' }}
-              >
-                {t.cancel}
-              </button>
-              <button
-                type="submit"
-                className="glow-btn"
-                style={{ flex: 2, justifyContent: 'center', padding: '12px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px' }}
-              >
-                <span>⚡</span>
-                <span>{lang === 'en' ? 'Save & Apply Changes ⚡' : 'حفظ وتطبيق التعديل ⚡'}</span>
-              </button>
-            </div>
-          </form>
-        </div>
+        <EditPlanExerciseModal
+          lang={lang}
+          editingExercise={editingExercise}
+          setEditingExercise={setEditingExercise}
+          editSuggestions={editSuggestions}
+          setEditSuggestions={setEditSuggestions}
+          handleNameChange={handleNameChange}
+          handleSelectSuggestion={handleSelectSuggestion}
+          getRestTime={getRestTime}
+          onSubmit={handleEditExerciseSubmit}
+          labels={{ sets: t.sets, reps: t.reps, weight: t.weight, perfTip: t.perfTip, cancel: t.cancel }}
+        />
       )}
 
       {/* SWAP / ALTERNATIVES MODAL */}
       {swapExerciseId && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(5, 7, 16, 0.9)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }} onClick={() => setSwapExerciseId(null)}>
-          <div className="glass-panel animated-fade" style={{ width: '100%', maxWidth: '520px', padding: '24px', border: '1px solid var(--primary)', maxHeight: '80vh', display: 'flex', flexDirection: 'column' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ fontSize: '18px', fontWeight: '800', marginBottom: '15px' }}>{lang === 'en' ? 'Select Alternative Exercise' : 'اختر التمرين البديل المناسب'}</h3>
-
-            {/* Swap Mode Switcher */}
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '15px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
-              <button
-                type="button"
-                onClick={() => setSwapMode('ai')}
-                className={swapMode === 'ai' ? 'glow-btn' : 'secondary-btn'}
-                style={{ flex: 1, padding: '8px', fontSize: '12px', borderRadius: '8px', justifyContent: 'center' }}
-              >
-                ⚡ {lang === 'en' ? 'AI Smart Swap' : 'تبديل ذكي بالذكاء الاصطناعي'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSwapMode('manual')}
-                className={swapMode === 'manual' ? 'glow-btn' : 'secondary-btn'}
-                style={{ flex: 1, padding: '8px', fontSize: '12px', borderRadius: '8px', justifyContent: 'center' }}
-              >
-                🔍 {lang === 'en' ? 'Manual Selection' : 'اختيار يدوي'}
-              </button>
-            </div>
-
-            {swapMode === 'ai' ? (
-              <form onSubmit={handleAISwapSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                  <label style={{ fontSize: '12px', fontWeight: '700' }}>
-                    {lang === 'en' ? 'Why do you want to swap this exercise?' : 'ما هو سبب رغبتك في استبدال هذا التمرين؟'}
-                  </label>
-                  <textarea
-                    rows={4}
-                    value={aiSwapReason}
-                    onChange={(e) => setAiSwapReason(e.target.value)}
-                    placeholder={lang === 'en' ? 'E.g., I don\'t have a barbell, this hurts my lower back, make it easier...' : 'مثال: لا أملك بار حديد، هذا التمرين يؤلم أسفل ظهري، أريد خياراً أسهل...'}
-                    className="input-field"
-                    style={{ fontSize: '13px', resize: 'vertical' }}
-                    required
-                  />
-                </div>
-
-                {aiSwapLoading && (
-                  <div style={{ textAlign: 'center', padding: '10px', fontSize: '13px', color: 'var(--primary)' }}>
-                    <span>🔄 {lang === 'en' ? 'AI is finding the perfect alternative...' : 'جاري البحث عن البديل الأنسب بالذكاء الاصطناعي...'}</span>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
-                  <button type="submit" disabled={aiSwapLoading} className="glow-btn" style={{ flex: 1, justifyContent: 'center' }}>
-                    {aiSwapLoading ? (lang === 'en' ? 'Swapping...' : 'جاري التبديل...') : (lang === 'en' ? 'Swap Exercise' : 'استبدل التمرين ⚡')}
-                  </button>
-                  <button type="button" onClick={() => setSwapExerciseId(null)} className="secondary-btn" style={{ flex: 1, justifyContent: 'center' }}>
-                    {t.cancel}
-                  </button>
-                </div>
-              </form>
-            ) : (
-              <>
-                <input
-                  type="text"
-                  placeholder={lang === 'en' ? 'Search other exercises...' : 'ابحث عن تمارين أخرى...'}
-                  value={swapSearchQuery}
-                  onChange={(e) => setSwapSearchQuery(e.target.value)}
-                  className="input-field"
-                  style={{ marginBottom: '15px', fontSize: '13px', padding: '10px' }}
-                />
-
-                {(() => {
-                  const displayList = getFilteredSwapOptions();
-                  return alternativesLoading && !swapSearchQuery ? (
-                    <div style={{ textAlign: 'center', padding: '30px' }}>{lang === 'en' ? 'Searching alternatives...' : 'جاري البحث عن بدائل رياضية...'}</div>
-                  ) : (
-                    <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '10px', paddingRight: '5px' }}>
-                      {displayList.map((alt) => (
-                        <div
-                          key={alt.id}
-                          onClick={() => handleSwapExercise(alt)}
-                          className="glass-panel"
-                          style={{
-                            padding: '12px',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            gap: '12px',
-                            alignItems: 'center',
-                            border: '1px solid var(--border-color)',
-                            transition: 'border-color 0.2s',
-                          }}
-                          onMouseEnter={(e) => (e.currentTarget.style.borderColor = 'var(--primary)')}
-                          onMouseLeave={(e) => (e.currentTarget.style.borderColor = 'var(--border-color)')}
-                        >
-                          <div style={{ width: '45px', height: '45px', borderRadius: '6px', overflow: 'hidden', background: '#0e111a', flexShrink: 0 }}>
-                            <ExerciseImage src={alt.image_url} alt={alt.name_en} muscle={alt.muscle_en || alt.muscle_ar} />
-                          </div>
-                          <div>
-                            <h4 style={{ fontSize: '13px', fontWeight: '700', margin: 0 }}>{lang === 'en' ? alt.name_en : alt.name_ar}</h4>
-                            <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>🏋️‍♂️ {lang === 'en' ? alt.equipment_en : alt.equipment_ar}</span>
-                          </div>
-                        </div>
-                      ))}
-
-                      {displayList.length === 0 && (
-                        <div style={{ textAlign: 'center', padding: '30px', color: 'var(--text-muted)' }}>
-                          {lang === 'en' ? 'No exercises found.' : 'لم نجد تمارين مطابقة في قاعدة البيانات.'}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-
-                <button onClick={() => setSwapExerciseId(null)} className="secondary-btn" style={{ width: '100%', marginTop: '15px', justifyContent: 'center' }}>
-                  {t.cancel}
-                </button>
-              </>
-            )}
-          </div>
-        </div>
+        <PlanQuickSwapModal
+          lang={lang}
+          swapMode={swapMode}
+          setSwapMode={setSwapMode}
+          aiSwapReason={aiSwapReason}
+          setAiSwapReason={setAiSwapReason}
+          aiSwapLoading={aiSwapLoading}
+          onAISwapSubmit={handleAISwapSubmit}
+          swapSearchQuery={swapSearchQuery}
+          setSwapSearchQuery={setSwapSearchQuery}
+          alternativesLoading={alternativesLoading}
+          filteredSwapOptions={getFilteredSwapOptions()}
+          onSwapExercise={handleSwapExercise}
+          onClose={() => setSwapExerciseId(null)}
+          cancelLabel={t.cancel}
+        />
       )}
 
       {/* ADD CUSTOM EXERCISE MODAL */}
       {addingCustom && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(5, 7, 16, 0.9)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }} onClick={() => setAddingCustom(false)}>
-          <form onSubmit={handleAddCustomSubmit} className="glass-panel animated-fade" style={{ width: '100%', maxWidth: '480px', padding: '24px', border: '1px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '15px' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ fontSize: '18px', fontWeight: '800' }}>{lang === 'en' ? 'Add Custom Exercise' : 'إضافة تمرين يدوي جديد'}</h3>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', position: 'relative' }}>
-              <label>{lang === 'en' ? 'Exercise Name' : 'اسم التمرين'}</label>
-              <input
-                type="text"
-                placeholder={lang === 'en' ? 'E.g., Dumbbell Hammer Curl' : 'مثال: تبادل بايسبس بالدمبلز'}
-                value={customExForm.name}
-                onChange={(e) => handleNameChange(e.target.value, 'custom')}
-                onBlur={() => setTimeout(() => setCustomSuggestions([]), 200)}
-                className="input-field"
-                required
-              />
-              {customSuggestions.length > 0 && (
-                <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#0e111a', border: '1px solid var(--border-color)', borderRadius: '8px', zIndex: 1200, maxHeight: '150px', overflowY: 'auto', marginTop: '4px' }}>
-                  {customSuggestions.map((item) => (
-                    <div
-                      key={item.id}
-                      onClick={() => handleSelectSuggestion(item, 'custom')}
-                      style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: '1px solid rgba(255,255,255,0.05)', fontSize: '12px' }}
-                      onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
-                      onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-                    >
-                      {lang === 'en' ? (item.name_en || item.name_ar) : (item.name_ar || item.name_en)}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label>{lang === 'en' ? 'Target Muscle' : 'العضلة المستهدفة'}</label>
-                <input
-                  type="text"
-                  placeholder="Biceps, Chest..."
-                  value={customExForm.targetMuscle}
-                  onChange={(e) => setCustomExForm({ ...customExForm, targetMuscle: e.target.value })}
-                  className="input-field"
-                  required
-                />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label>{lang === 'en' ? 'Category' : 'التصنيف'}</label>
-                <select
-                  value={customExForm.category}
-                  onChange={(e) => setCustomExForm({ ...customExForm, category: e.target.value })}
-                  className="input-field"
-                >
-                  <option value="IRON">IRON (جيم)</option>
-                  <option value="CALISTHENICS">CALISTHENICS (وزن جسم)</option>
-                  <option value="HIIT">HIIT (كارديو شدة عالية)</option>
-                  <option value="CARDIO">CARDIO (هوائي)</option>
-                </select>
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label>{t.sets}</label>
-                <input
-                  type="number"
-                  value={customExForm.sets}
-                  onChange={(e) => setCustomExForm({ ...customExForm, sets: e.target.value })}
-                  className="input-field"
-                  required
-                />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <label>{t.reps}</label>
-                <input
-                  type="text"
-                  placeholder="10-12 or Max"
-                  value={customExForm.reps}
-                  onChange={(e) => setCustomExForm({ ...customExForm, reps: e.target.value })}
-                  className="input-field"
-                  required
-                />
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label>{t.weight}</label>
-              <input
-                type="text"
-                placeholder="Bodyweight, 10kg..."
-                value={customExForm.weight}
-                onChange={(e) => setCustomExForm({ ...customExForm, weight: e.target.value })}
-                className="input-field"
-              />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label>{t.perfTip}</label>
-              <textarea
-                value={customExForm.exerciseTips}
-                onChange={(e) => setCustomExForm({ ...customExForm, exerciseTips: e.target.value })}
-                className="input-field"
-                style={{ minHeight: '60px', resize: 'vertical' }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
-              <button type="submit" className="glow-btn" style={{ flex: 1, justifyContent: 'center' }}>{t.save}</button>
-              <button type="button" onClick={() => setAddingCustom(false)} className="secondary-btn" style={{ flex: 1, justifyContent: 'center' }}>{t.cancel}</button>
-            </div>
-          </form>
-        </div>
+        <AddCustomExerciseModal
+          lang={lang}
+          customExForm={customExForm}
+          setCustomExForm={setCustomExForm}
+          customSuggestions={customSuggestions}
+          setCustomSuggestions={setCustomSuggestions}
+          handleNameChange={handleNameChange}
+          handleSelectSuggestion={handleSelectSuggestion}
+          onSubmit={handleAddCustomSubmit}
+          onClose={() => setAddingCustom(false)}
+          labels={{ sets: t.sets, reps: t.reps, weight: t.weight, perfTip: t.perfTip, save: t.save, cancel: t.cancel }}
+        />
       )}
 
       {/* BULK IMPORT MODAL */}
       {showImport && (
-        <div style={{ position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(5, 7, 16, 0.9)', zIndex: 1100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '20px' }} onClick={() => { if (!importLoading) setShowImport(false); }}>
-          <div className="glass-panel animated-fade" style={{ width: '100%', maxWidth: importPreview ? '680px' : '500px', padding: '24px', border: '1px solid var(--primary)', display: 'flex', flexDirection: 'column', gap: '15px', maxHeight: '90vh' }} onClick={(e) => e.stopPropagation()}>
-            <h3 style={{ fontSize: '18px', fontWeight: '800' }}>
-              {importPreview 
-                ? (lang === 'en' ? 'Review & Edit Structured Workout Plan' : 'مراجعة وتعديل الجدول قبل الحفظ') 
-                : t.importBtn}
-            </h3>
-
-            {importPreview ? (
-              // STEP 2: Preview & Edit structured plan before saving
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '15px', overflowY: 'auto', flex: 1, paddingRight: '5px' }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-                  <label style={{ fontSize: '12px', fontWeight: '700' }}>
-                    {lang === 'en' ? 'Workout Plan Title' : 'مسمى خطة التمارين'}
-                  </label>
-                  <input
-                    type="text"
-                    className="input-field"
-                    value={importPreview.title}
-                    onChange={(e) => setImportPreview({ ...importPreview, title: e.target.value })}
-                  />
-                </div>
-
-                {/* Auto fill remaining days checkbox */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 0' }}>
-                  <input
-                    type="checkbox"
-                    id="toggle-fill-rest-days"
-                    checked={fillRestDays}
-                    onChange={(e) => handleToggleFillRestDays(e.target.checked)}
-                    style={{ width: '16px', height: '16px', cursor: 'pointer' }}
-                  />
-                  <label htmlFor="toggle-fill-rest-days" style={{ fontSize: '12px', fontWeight: '700', cursor: 'pointer' }}>
-                    {lang === 'en' ? 'Fill remaining week days as rest days automatically' : 'إكمال باقي أيام الأسبوع كأيام راحة تلقائياً'}
-                  </label>
-                </div>
-
-                {/* Horizontal tabs for preview days */}
-                <div style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '8px', borderBottom: '1px solid var(--border-color)' }}>
-                  {importPreview.days.map((day: any, dayIdx: number) => {
-                    const isActive = day.dayIndex === previewDayIndex;
-                    return (
-                      <button
-                        key={dayIdx}
-                        type="button"
-                        onClick={() => setPreviewDayIndex(day.dayIndex)}
-                        className={isActive ? 'glow-btn' : 'secondary-btn'}
-                        style={{ padding: '6px 12px', fontSize: '12px', minWidth: '100px', justifyContent: 'center', borderRadius: '8px' }}
-                      >
-                        {lang === 'en' ? `Day ${day.dayIndex} (${getDayName(day.dayIndex)})` : `اليوم ${day.dayIndex} (${getDayName(day.dayIndex)})`}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Selected Day View inside Preview */}
-                {(() => {
-                  const dayIdx = importPreview.days.findIndex((d: any) => d.dayIndex === previewDayIndex);
-                  if (dayIdx === -1) return null;
-                  const day = importPreview.days[dayIdx];
-
-                  return (
-                    <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: 1 }}>
-                          <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                            {lang === 'en' ? 'Day Title' : 'عنوان اليوم'}
-                          </label>
-                          <input
-                            type="text"
-                            value={day.title}
-                            onChange={(e) => {
-                              const updatedDays = [...importPreview.days];
-                              updatedDays[dayIdx].title = e.target.value;
-                              setImportPreview({ ...importPreview, days: updatedDays });
-                            }}
-                            className="input-field"
-                            style={{ fontSize: '13px', padding: '8px' }}
-                          />
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '15px' }}>
-                          <input
-                            type="checkbox"
-                            id={`preview-rest-${dayIdx}`}
-                            checked={!!day.isRestDay}
-                            onChange={(e) => {
-                              const updatedDays = [...importPreview.days];
-                              updatedDays[dayIdx].isRestDay = e.target.checked;
-                              if (e.target.checked) {
-                                updatedDays[dayIdx].exercises = [];
-                              }
-                              setImportPreview({ ...importPreview, days: updatedDays });
-                            }}
-                          />
-                          <label htmlFor={`preview-rest-${dayIdx}`} style={{ fontSize: '12px', fontWeight: 'bold', cursor: 'pointer' }}>
-                            {lang === 'en' ? 'Rest Day' : 'يوم راحة'}
-                          </label>
-                        </div>
-                      </div>
-
-                      {day.isRestDay ? (
-                        <div style={{ textAlign: 'center', padding: '20px', color: 'var(--text-secondary)', fontSize: '13px' }}>
-                          🧘‍♂️ {lang === 'en' ? 'Rest Day (No exercises)' : 'يوم راحة (بدون تمارين)'}
-                        </div>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                          <div className="table-scroll-container">
-                          <div style={{ minWidth: '560px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                            <label style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>
-                              {lang === 'en' ? 'Exercises' : 'التمارين'}
-                            </label>
-                            {(day.exercises || []).map((ex: any, exIdx: number) => (
-                              <div key={exIdx} style={{ display: 'grid', gridTemplateColumns: '2.5fr 1fr 1.2fr 1.5fr auto auto', gap: '8px', alignItems: 'center', background: 'rgba(0,0,0,0.2)', padding: '10px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.05)', position: 'relative' }}>
-                                <div style={{ position: 'relative' }}>
-                                  <input
-                                    type="text"
-                                    value={ex.name}
-                                    onChange={(e) => handleNameChange(e.target.value, 'preview', dayIdx, exIdx)}
-                                    onBlur={() => setTimeout(() => setPreviewSuggestions(null), 200)}
-                                    placeholder={lang === 'en' ? 'Exercise Name' : 'اسم التمرين'}
-                                    className="input-field"
-                                    style={{ fontSize: '12px', padding: '6px', width: '100%' }}
-                                  />
-                                  {previewSuggestions && previewSuggestions.dayIdx === dayIdx && previewSuggestions.exIdx === exIdx && previewSuggestions.list.length > 0 && (
-                                    <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#0e111a', border: '1px solid var(--border-color)', borderRadius: '8px', zIndex: 1200, maxHeight: '150px', overflowY: 'auto', marginTop: '4px' }}>
-                                      {previewSuggestions.list.map((item) => (
-                                        <div
-                                          key={item.id}
-                                          onClick={() => handleSelectSuggestion(item, 'preview', dayIdx, exIdx)}
-                                          style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: '1px solid rgba(255,255,255,0.05)', fontSize: '11px', color: 'var(--text-primary)' }}
-                                          onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'}
-                                          onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-                                        >
-                                          {lang === 'en' ? (item.name_en || item.name_ar) : (item.name_ar || item.name_en)}
-                                        </div>
-                                      ))}
-                                    </div>
-                                  )}
-                                </div>
-                                <input
-                                  type="number"
-                                  value={ex.sets}
-                                  onChange={(e) => handleUpdatePreviewEx(dayIdx, exIdx, 'sets', parseInt(e.target.value) || 3)}
-                                  placeholder="Sets"
-                                  className="input-field"
-                                  style={{ fontSize: '12px', padding: '6px', textAlign: 'center' }}
-                                />
-                                <input
-                                  type="text"
-                                  value={ex.reps}
-                                  onChange={(e) => handleUpdatePreviewEx(dayIdx, exIdx, 'reps', e.target.value)}
-                                  placeholder="Reps"
-                                  className="input-field"
-                                  style={{ fontSize: '12px', padding: '6px' }}
-                                />
-                                <input
-                                  type="text"
-                                  value={ex.targetMuscle}
-                                  onChange={(e) => handleUpdatePreviewEx(dayIdx, exIdx, 'targetMuscle', e.target.value)}
-                                  placeholder="Muscle"
-                                  className="input-field"
-                                  style={{ fontSize: '12px', padding: '6px' }}
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => handleSmartFillPreviewEx(dayIdx, exIdx)}
-                                  className="secondary-btn"
-                                  title={lang === 'en' ? 'Smart Match' : 'مطابقة ذكية'}
-                                  style={{ padding: '6px 8px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                                >
-                                  <Sparkles size={12} color="var(--primary)" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const updatedDays = [...importPreview.days];
-                                    updatedDays[dayIdx].exercises.splice(exIdx, 1);
-                                    setImportPreview({ ...importPreview, days: updatedDays });
-                                  }}
-                                  style={{ background: 'transparent', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '4px' }}
-                                >
-                                  <Trash2 size={14} />
-                                </button>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                          
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const updatedDays = [...importPreview.days];
-                              if (!updatedDays[dayIdx].exercises) updatedDays[dayIdx].exercises = [];
-                              updatedDays[dayIdx].exercises.push({
-                                name: '',
-                                sets: 3,
-                                reps: '10 reps',
-                                targetMuscle: 'Custom'
-                              });
-                              setImportPreview({ ...importPreview, days: updatedDays });
-                            }}
-                            className="secondary-btn"
-                            style={{ padding: '6px 12px', fontSize: '12px', justifyContent: 'center', marginTop: '5px' }}
-                          >
-                            + {lang === 'en' ? 'Add Exercise' : 'إضافة تمرين'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-
-                <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
-                  <button onClick={handleConfirmImport} disabled={importLoading} className="glow-btn" style={{ flex: 1, justifyContent: 'center' }}>
-                    {importLoading ? t.loading : (lang === 'en' ? 'Save & Activate Plan' : 'تأكيد وحفظ الجدول ⚡')}
-                  </button>
-                  <button onClick={() => setImportPreview(null)} className="secondary-btn" style={{ flex: 1, justifyContent: 'center' }}>
-                    {lang === 'en' ? 'Back / Edit Text' : 'الرجوع لتعديل النص'}
-                  </button>
-                </div>
-              </div>
-            ) : (
-              // STEP 1: Paste Text or Upload File
-              <>
-                {/* File Upload Zone */}
-                <div style={{ border: '2px dashed var(--border-color)', borderRadius: '12px', padding: '20px', textAlign: 'center', cursor: 'pointer', position: 'relative', background: 'rgba(255,255,255,0.01)' }}>
-                  <Upload size={28} color="var(--primary)" style={{ margin: '0 auto 8px' }} />
-                  <p style={{ fontSize: '12px', fontWeight: '700', margin: '4px 0' }}>
-                    {fileLoading 
-                      ? (lang === 'en' ? 'AI reading file...' : 'جاري تحليل وقراءة الملف بالذكاء الاصطناعي...') 
-                      : (lang === 'en' ? 'Upload .txt, .docx, or .xlsx file' : 'ارفع ملف نصي، وورد، أو إكسل')}
-                  </p>
-                  <span style={{ fontSize: '10px', color: 'var(--text-secondary)' }}>
-                    {lang === 'en' ? 'AI will automatically parse and distribute to days' : 'سيقوم الذكاء الاصطناعي بالتحليل والتوزيع التلقائي على الأيام'}
-                  </span>
-                  <input
-                    type="file"
-                    accept=".txt,.docx,.xlsx"
-                    onChange={handleFileUpload}
-                    disabled={fileLoading || importLoading}
-                    style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, cursor: 'pointer' }}
-                  />
-                </div>
-
-                <div style={{ textAlign: 'center', fontSize: '10px', color: 'var(--text-muted)', fontWeight: 'bold' }}>
-                  {lang === 'en' ? '— OR PASTE TEXT DIRECTLY —' : '— أو الصق نصوص التمارين مباشرة —'}
-                </div>
-
-                <p style={{ fontSize: '11px', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
-                  {lang === 'en'
-                    ? 'Paste your workout routine in any format. Supports "Day 1:", "Monday", "Exercise | Sets | Reps | Muscle", "Exercise: 3 sets 12 reps", and "Rest":'
-                    : 'الصق جدولك بأي صيغة (مثل "اليوم 1:" أو "السبت"، وصيغة "اسم التمرين | 4 | 10-12 | صدر" أو "سكوات: 3 جولات 12 تكرار" أو "راحة"): '}
-                </p>
-
-                <textarea
-                  className="input-field"
-                  rows={9}
-                  style={{ fontFamily: 'monospace', fontSize: '12px', resize: 'vertical' }}
-                  placeholder={lang === 'en' 
-                    ? "Day 1: Chest & Triceps\nBench Press | 4 | 10-12 | Chest\nIncline DB Press: 3 sets of 12 reps\nTricep Dips 3x12\n\nDay 2: Back & Biceps\nLat Pulldown | 4 | 12 | Back\nBarbell Row: 3x10\n\nDay 3: Rest"
-                    : "اليوم 1: صدر وترايسبس\nبنش برس بالبار | 4 | 10-12 | صدر\nضغط دمبلز مائل: 3 جولات 12 تكرار\nترايسبس بالكيبل 3 × 12\n\nاليوم 2: ظهر وبايسبس\nسحب عالي للظهر | 4 | 12 | ظهر\nتجديف بالبار: 3 جولات 10 تكرار\n\nاليوم 3: راحة واستشفاء"}
-                  value={importListText}
-                  onChange={(e) => setImportListText(e.target.value)}
-                />
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <button onClick={handleImportBulk} disabled={importLoading || fileLoading} className="glow-btn" style={{ flex: 1, justifyContent: 'center' }}>
-                    {importLoading ? t.loading : (lang === 'en' ? 'Parse & Import' : 'تحليل وحفظ الجدول ⚡')}
-                  </button>
-                  <button onClick={() => setShowImport(false)} className="secondary-btn" style={{ flex: 1, justifyContent: 'center' }}>{t.cancel}</button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+        <ImportPlanModal
+          lang={lang}
+          importPreview={importPreview}
+          setImportPreview={setImportPreview}
+          importLoading={importLoading}
+          fileLoading={fileLoading}
+          fillRestDays={fillRestDays}
+          onToggleFillRestDays={handleToggleFillRestDays}
+          previewDayIndex={previewDayIndex}
+          setPreviewDayIndex={setPreviewDayIndex}
+          getDayName={getDayName}
+          previewSuggestions={previewSuggestions}
+          setPreviewSuggestions={setPreviewSuggestions}
+          handleNameChange={handleNameChange}
+          handleSelectSuggestion={handleSelectSuggestion}
+          handleUpdatePreviewEx={handleUpdatePreviewEx}
+          handleSmartFillPreviewEx={handleSmartFillPreviewEx}
+          onConfirmImport={handleConfirmImport}
+          onFileUpload={handleFileUpload}
+          importListText={importListText}
+          setImportListText={setImportListText}
+          onImportBulk={handleImportBulk}
+          onClose={() => setShowImport(false)}
+          labels={{ importBtn: t.importBtn, loading: t.loading, cancel: t.cancel }}
+        />
       )}
 
       {/* PLAN HISTORY MODAL */}

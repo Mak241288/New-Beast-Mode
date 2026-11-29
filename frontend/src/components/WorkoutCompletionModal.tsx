@@ -99,7 +99,13 @@ export const WorkoutCompletionModal: React.FC<WorkoutCompletionModalProps> = ({
     ctx.fillText(isAr ? 'إجمالي الأوزان' : 'Total Volume Moved', 400, 510);
     ctx.font = '900 44px sans-serif';
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(`${summary.totalWeightKg || 1250} KG 💥`, 400, 575);
+    const volumeDisplay =
+      summary.totalWeightKg && summary.totalWeightKg > 0
+        ? `${summary.totalWeightKg.toLocaleString()} KG 💥`
+        : isAr
+          ? 'وزن الجسم 💪'
+          : 'Bodyweight 💪';
+    ctx.fillText(volumeDisplay, 400, 575);
 
     // Footer Stamp & Date
     const dateStr = new Date().toLocaleDateString(isAr ? 'ar-EG' : 'en-US', {
@@ -129,8 +135,8 @@ export const WorkoutCompletionModal: React.FC<WorkoutCompletionModalProps> = ({
   // WhatsApp Share Handler
   const handleWhatsAppShare = () => {
     const text = isAr
-      ? `🔥 أنجزت تمرين اليوم بنسبة 100% على منصة BeastMode AI!\n🏋️‍♂️ التمرين: ${summary.workoutTitle}\n⏱️ المدة: ${summary.durationMinutes} دقيقة\n💪 التمارين: ${summary.completedCount} تمارين مكتملة\n⚡ صمم جدولك بالذكاء الاصطناعي الآن عبر: https://beastmode.app`
-      : `🔥 Completed 100% of today's workout on BeastMode AI!\n🏋️ Workout: ${summary.workoutTitle}\n⏱️ Duration: ${summary.durationMinutes} mins\n💪 Exercises: ${summary.completedCount} completed\n⚡ Build your AI plan now at: https://beastmode.app`;
+      ? `🔥 أنجزت تمرين اليوم بنسبة 100% على منصة BeastMode AI!\n🏋️‍♂️ التمرين: ${summary.workoutTitle}\n⏱️ المدة: ${summary.durationMinutes} دقيقة\n💪 التمارين: ${summary.completedCount} تمارين مكتملة\n⚡ صمم جدولك بالذكاء الاصطناعي الآن عبر: https://fit.mkhateeb.com`
+      : `🔥 Completed 100% of today's workout on BeastMode AI!\n🏋️ Workout: ${summary.workoutTitle}\n⏱️ Duration: ${summary.durationMinutes} mins\n💪 Exercises: ${summary.completedCount} completed\n⚡ Build your AI plan now at: https://fit.mkhateeb.com`;
 
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
@@ -254,7 +260,13 @@ export const WorkoutCompletionModal: React.FC<WorkoutCompletionModalProps> = ({
 
             <div style={{ padding: '12px', background: 'rgba(59, 130, 246, 0.1)', borderRadius: '12px', border: '1px solid rgba(59, 130, 246, 0.2)' }}>
               <Flame size={20} color="#3b82f6" style={{ margin: '0 auto 4px auto' }} />
-              <div style={{ fontSize: '18px', fontWeight: '900', color: '#fff' }}>{summary.totalWeightKg || 1250}kg</div>
+              <div style={{ fontSize: '18px', fontWeight: '900', color: '#fff' }}>
+                {summary.totalWeightKg && summary.totalWeightKg > 0
+                  ? `${summary.totalWeightKg.toLocaleString()}kg`
+                  : isAr
+                    ? 'وزن الجسم'
+                    : 'BW'}
+              </div>
               <div style={{ fontSize: '11px', color: 'var(--text-secondary)' }}>{isAr ? 'الحجم' : 'Volume'}</div>
             </div>
           </div>
