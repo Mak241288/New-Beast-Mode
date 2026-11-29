@@ -202,28 +202,72 @@ if (typeof window !== 'undefined') {
 
 let lastPushFailureTimestamp = 0;
 
+function isGuestModeActive(): boolean {
+  try {
+    if (typeof localStorage === 'undefined') return false;
+    const t = localStorage.getItem('token') || '';
+    return t.startsWith('bm_guest_') || localStorage.getItem('bm_is_guest') === 'true';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Persists a compact profile snapshot directly to Supabase Auth metadata (24/7, zero cold-start)
- * and best-effort to public."User" table (RLS-isolated by user email).
+ * and mirrors to public."User" table (RLS-isolated by user email).
+ * Also purges legacy oversized metadata keys (`beast_sync_data`, `beast_plan_history`) so GoTrue never rejects updates.
  */
-async function persistProfileDirectlyToSupabase(profile: Record<string, any>): Promise<boolean> {
-  if (isBrowserOffline()) return false;
+async function persistProfileDirectlyToSupabase(
+  profile: Record<string, any>,
+  extraData: Record<string, any> = {}
+): Promise<{ saved: boolean; error?: string }> {
+  if (isBrowserOffline()) return { saved: false, error: 'Offline' };
+  if (isGuestModeActive()) return { saved: false, error: 'Guest mode (local only)' };
+
   const snapshot = buildCloudProfileSnapshot(profile);
   let authSaved = false;
+  let dbSaved = false;
+  let lastError: string | undefined;
+
+  const basePayload: Record<string, any> = {
+    ...(snapshot.name ? { name: snapshot.name } : {}),
+    beast_profile: snapshot,
+    // Clean up legacy bloated keys that could cause Supabase Auth metadata limit errors
+    beast_sync_data: null,
+    beast_plan_history: null,
+    ...extraData,
+  };
 
   try {
-    const { error } = await supabase.auth.updateUser({
-      data: {
-        ...(snapshot.name ? { name: snapshot.name } : {}),
-        beast_profile: snapshot,
-      },
-    });
-    if (!error) authSaved = true;
-  } catch (err) {
+    const { error } = await supabase.auth.updateUser({ data: basePayload });
+    if (!error) {
+      authSaved = true;
+    } else {
+      lastError = error.message;
+      // Retry once with minimal profile-only payload in case extraData (e.g. plan) exceeded size limit
+      if (Object.keys(extraData).length > 0) {
+        const { error: retryErr } = await supabase.auth.updateUser({
+          data: {
+            ...(snapshot.name ? { name: snapshot.name } : {}),
+            beast_profile: snapshot,
+            beast_sync_data: null,
+            beast_plan_history: null,
+          },
+        });
+        if (!retryErr) {
+          authSaved = true;
+          lastError = undefined;
+        } else {
+          lastError = retryErr.message;
+        }
+      }
+    }
+  } catch (err: any) {
+    lastError = err?.message || 'Supabase auth update failed';
     console.warn('[CloudSync] Direct Supabase Auth profile save warning:', err);
   }
 
-  // Best-effort mirror to public."User" table using EXACT Prisma schema column names under RLS
+  // Mirror to public."User" table using EXACT Prisma schema column names under RLS
   if (snapshot.email) {
     try {
       const dbUpdate: Record<string, any> = { updatedAt: snapshot.updatedAt };
@@ -250,13 +294,14 @@ async function persistProfileDirectlyToSupabase(profile: Record<string, any>): P
       if (snapshot.reminderTime) dbUpdate.reminderTime = String(snapshot.reminderTime);
       if (typeof snapshot.onboardingCompleted === 'boolean') dbUpdate.onboardingCompleted = snapshot.onboardingCompleted;
 
-      await supabase.from('User').update(dbUpdate).eq('email', String(snapshot.email).trim().toLowerCase());
+      const { error: dbErr } = await supabase.from('User').update(dbUpdate).eq('email', String(snapshot.email).trim().toLowerCase());
+      if (!dbErr) dbSaved = true;
     } catch {
       // Non-fatal: Auth metadata is already saved
     }
   }
 
-  return authSaved;
+  return { saved: authSaved || dbSaved, error: authSaved || dbSaved ? undefined : lastError };
 }
 
 export async function pushUserDataToCloud(immediate: boolean = false): Promise<void> {
@@ -291,7 +336,11 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
   try {
     const user = await getCurrentUser();
     if (!user) {
-      emitSyncStatus('synced');
+      if (isGuestModeActive()) {
+        clearSyncPending();
+      } else {
+        emitSyncStatus('pending', 'Sign in to sync to cloud');
+      }
       return;
     }
 
@@ -349,39 +398,39 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
 
     const backendSucceeded = Boolean(res && !res.error);
 
-    // 2. Zero Cold-Start Direct Supabase Persistence (isolated calls so plan size can NEVER block profile!)
+    // 2. Zero Cold-Start Direct Supabase Persistence (SINGLE consolidated call — avoids 429 rate-limit!)
     let directSupabaseSucceeded = false;
+    let directSyncError: string | undefined;
     const pending = getPendingSyncEntities();
     if (!backendSucceeded || pending.includes('profile') || pending.includes('plan') || pending.includes('prefs') || immediate) {
-      // 2A. Tiny (~600B) profile + prefs save
-      const profileMetaPatch: Record<string, any> = {
+      const extraMeta: Record<string, any> = {
         beast_prefs: { theme: currentTheme, colorTheme: currentColorTheme, updatedAt: new Date().toISOString() },
       };
-      if (userProfile) {
-        const snap = buildCloudProfileSnapshot(userProfile as Record<string, any>);
-        profileMetaPatch.beast_profile = snap;
-        if (snap.name) profileMetaPatch.name = snap.name;
-      }
-      try {
-        const { error: metaErr } = await supabase.auth.updateUser({ data: profileMetaPatch });
-        if (!metaErr) directSupabaseSucceeded = true;
-      } catch {}
-      if (userProfile) {
-        await persistProfileDirectlyToSupabase(userProfile as Record<string, any>);
-      }
 
-      // 2B. Separate compact (~2-4 KB) active plan save so it survives re-login even when backend is offline
       const compactPlan = compactPlanForCloudMeta(finalActivePlan as Record<string, any>);
       if (compactPlan) {
         try {
           const serializedPlan = JSON.stringify(compactPlan);
-          if (serializedPlan.length < 16000) {
-            const { error: planErr } = await supabase.auth.updateUser({
-              data: { beast_active_plan: serializedPlan },
-            });
-            if (!planErr) directSupabaseSucceeded = true;
+          if (serializedPlan.length < 14000) {
+            extraMeta.beast_active_plan = serializedPlan;
           }
         } catch {}
+      }
+
+      if (userProfile) {
+        const directRes = await persistProfileDirectlyToSupabase(userProfile as Record<string, any>, extraMeta);
+        directSupabaseSucceeded = directRes.saved;
+        directSyncError = directRes.error;
+      } else {
+        try {
+          const { error: metaErr } = await supabase.auth.updateUser({
+            data: { ...extraMeta, beast_sync_data: null, beast_plan_history: null },
+          });
+          if (!metaErr) directSupabaseSucceeded = true;
+          else directSyncError = metaErr.message;
+        } catch (err: any) {
+          directSyncError = err?.message;
+        }
       }
     }
 
@@ -390,7 +439,7 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
       clearSyncPending();
     } else {
       lastPushFailureTimestamp = Date.now();
-      emitSyncStatus('pending');
+      emitSyncStatus('pending', directSyncError);
     }
 
     // Dirty Checking: Skip realtime broadcast only if debounce mode and data hasn't changed
@@ -1303,14 +1352,23 @@ export const api = {
       });
     }
 
+    // Guest mode stays cleanly local without queuing failed cloud retries
+    if (isGuestModeActive()) {
+      clearSyncPending();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('beast_profile_updated', { detail: merged }));
+      }
+      return { ...merged, needsPlanAdjustment: false, adjustmentSuggestion: '' };
+    }
+
     // Mark profile pending in persistent offline queue before network sync
     markSyncPending('profile');
     emitSyncStatus(isBrowserOffline() ? 'offline' : 'syncing');
 
     // Persist immediately in parallel to BOTH Direct Supabase (24/7 zero cold-start) & Backend Proxy
     let backendRes: any = null;
-    const [supabaseSaved, backendResult] = await Promise.all([
-      persistProfileDirectlyToSupabase(merged).catch(() => false),
+    const [supabaseRes, backendResult] = await Promise.all([
+      persistProfileDirectlyToSupabase(merged).catch(() => ({ saved: false, error: 'Supabase error' })),
       fetchBackendApi('/auth/profile', {
         method: 'PUT',
         body: JSON.stringify(merged),
@@ -1319,14 +1377,16 @@ export const api = {
     backendRes = backendResult;
 
     const backendSaved = Boolean(backendRes && !backendRes.error);
-    if (supabaseSaved || backendSaved) {
+    if (supabaseRes.saved || backendSaved) {
       clearSyncPending(['profile']);
     } else {
-      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending');
+      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending', supabaseRes.error);
     }
 
-    // Trigger non-blocking cloud push to broadcast Realtime update & mirror remaining tables
-    pushUserDataToCloud(false).catch(() => {});
+    // Broadcast Realtime update cleanly without spamming duplicate updateUser calls
+    if (!supabaseRes.saved && !backendSaved) {
+      pushUserDataToCloud(false).catch(() => {});
+    }
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('beast_profile_updated', { detail: merged }));
@@ -2201,30 +2261,27 @@ export const api = {
       weightHistory: mergedHistory,
     });
 
+    if (isGuestModeActive()) {
+      clearSyncPending();
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('beast_profile_updated', { detail: updatedProfile }));
+      }
+      return { success: true, data: logEntry, message: 'تم تسجيل الوزن بنجاح!' };
+    }
+
     markSyncPending('profile');
     markSyncPending('stats');
     emitSyncStatus(isBrowserOffline() ? 'offline' : 'syncing');
 
-    // 2. Persist immediately to Direct Supabase (24/7) + Backend Proxy in parallel
+    // 2. Persist immediately in a SINGLE Direct Supabase call + Backend Proxy in parallel
     const compactWeightLogs = mergedHistory.slice(0, 30).map((entry) => ({
       weight: entry.weight,
       date: entry.date,
       ...(entry.notes ? { notes: String(entry.notes).slice(0, 80) } : {}),
     }));
 
-    const [profileSaved, weightsMetaSaved, backendRes] = await Promise.all([
-      persistProfileDirectlyToSupabase(updatedProfile).catch(() => false),
-      (async () => {
-        if (isBrowserOffline()) return false;
-        try {
-          const { error } = await supabase.auth.updateUser({
-            data: { beast_weight_logs: compactWeightLogs },
-          });
-          return !error;
-        } catch {
-          return false;
-        }
-      })(),
+    const [directRes, backendRes] = await Promise.all([
+      persistProfileDirectlyToSupabase(updatedProfile, { beast_weight_logs: compactWeightLogs }).catch(() => ({ saved: false, error: 'Supabase error' })),
       fetchBackendApi('/stats/weight-log', {
         method: 'POST',
         body: JSON.stringify({
@@ -2236,10 +2293,10 @@ export const api = {
     ]);
 
     const backendSaved = Boolean(backendRes && !backendRes.error);
-    if (profileSaved || weightsMetaSaved || backendSaved) {
+    if (directRes.saved || backendSaved) {
       clearSyncPending(['profile', 'stats']);
     } else {
-      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending');
+      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending', directRes.error);
     }
 
     if (typeof window !== 'undefined') {

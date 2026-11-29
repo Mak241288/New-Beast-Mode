@@ -11,10 +11,19 @@ interface CloudSyncStatusBadgeProps {
 
 export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang }) => {
   const initial = getCurrentSyncStatus();
+  const isGuestSession = (() => {
+    try {
+      const t = localStorage.getItem('token') || '';
+      return t.startsWith('bm_guest_') || localStorage.getItem('bm_is_guest') === 'true';
+    } catch {
+      return false;
+    }
+  })();
   const [syncState, setSyncState] = useState<'synced' | 'syncing' | 'pending' | 'offline'>(
-    initial.status === 'error' ? 'pending' : initial.status
+    isGuestSession ? 'synced' : initial.status === 'error' ? 'pending' : initial.status
   );
-  const [pendingCount, setPendingCount] = useState<number>(initial.pendingCount);
+  const [pendingCount, setPendingCount] = useState<number>(isGuestSession ? 0 : initial.pendingCount);
+  const [syncErrorMsg, setSyncErrorMsg] = useState<string>('');
   const [lastSyncedText, setLastSyncedText] = useState<string>('');
   const [lastSyncedTimestamp, setLastSyncedTimestamp] = useState<number>(initial.lastSyncedAt || Date.now());
   const [showTooltip, setShowTooltip] = useState<boolean>(false);
@@ -139,6 +148,11 @@ export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang
       const status = e.detail?.status;
       const count = typeof e.detail?.pendingCount === 'number' ? e.detail.pendingCount : getCurrentSyncStatus().pendingCount;
       setPendingCount(count);
+      if (typeof e.detail?.error === 'string' && e.detail.error) {
+        setSyncErrorMsg(e.detail.error);
+      } else if (status === 'synced') {
+        setSyncErrorMsg('');
+      }
       if (status === 'syncing') {
         setSyncState('syncing');
       } else if (status === 'synced') {
@@ -212,10 +226,12 @@ export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang
           <Cloud size={13} />
         )}
         <span style={{ fontWeight: '700' }}>
-          {syncState === 'syncing' 
-            ? (isEn ? 'Syncing' : 'مزامنة') 
-            : syncState === 'offline' 
-            ? (isEn ? 'Offline' : 'أوفلاين') 
+          {isGuestSession
+            ? (isEn ? 'Guest' : 'ضيف')
+            : syncState === 'syncing'
+            ? (isEn ? 'Syncing' : 'مزامنة')
+            : syncState === 'offline'
+            ? (isEn ? 'Offline' : 'أوفلاين')
             : syncState === 'pending'
             ? (isEn ? `Local (${pendingCount || 1})` : `محلي (${pendingCount || 1})`)
             : (isEn ? 'Synced' : 'سحابي')}
@@ -303,7 +319,11 @@ export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang
             </div>
 
             <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-secondary)', lineHeight: '1.4' }}>
-              {pendingCount > 0
+              {isGuestSession
+                ? isEn
+                  ? 'You are in Guest mode (local browser only). Sign in with an account to sync across devices.'
+                  : 'أنت في وضع الضيف (الحفظ محلي على هذا الجهاز فقط). سجّل الدخول بحسابك لتفعيل المزامنة السحابية.'
+                : pendingCount > 0
                 ? isEn
                   ? `${pendingCount} change(s) saved locally and queued to upload automatically when online.`
                   : `لديك ${pendingCount} تعديلات محفوظة محلياً وسيتم رفعها سحابياً فور توفر الإنترنت.`
@@ -311,6 +331,11 @@ export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang
                   ? 'Your active routine, profile metrics, and recovery logs are synced automatically across devices.'
                   : 'جدولك التدريبي، بياناتك الرياضية، وسجلات الاستشفاء متزامنة تلقائياً بين أجهزتك.'}
             </p>
+            {syncErrorMsg && !isGuestSession && (
+              <div style={{ fontSize: '10.5px', color: '#f59e0b', background: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.25)', borderRadius: '8px', padding: '6px 8px' }}>
+                {syncErrorMsg}
+              </div>
+            )}
 
             {/* Force Sync Action */}
             <button

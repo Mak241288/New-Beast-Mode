@@ -1,7 +1,7 @@
 import { cacheStore } from '../utils/cacheStore';
 import { supabase } from './supabase';
 import { pushUserDataToCloud, fetchBackendApi } from './api';
-import { compactPlanForCloudMeta, markSyncPending } from '../utils/syncEngine';
+import { markSyncPending } from '../utils/syncEngine';
 
 async function getCurrentUser() {
   try {
@@ -388,26 +388,7 @@ export const planService = {
     }
     markSyncPending('plan');
 
-    // Direct compact Supabase Auth persistence (24/7, zero cold-start, ~2-4 KB safe size)
-    if (makeActive || normalized.active) {
-      const compactPlan = compactPlanForCloudMeta(normalized);
-      if (compactPlan) {
-        try {
-          const serialized = JSON.stringify(compactPlan);
-          if (serialized.length < 16000) {
-            await supabase.auth.updateUser({
-              data: {
-                beast_active_plan: serialized,
-              },
-            });
-          }
-        } catch (metaErr) {
-          console.warn('[PlanService] Direct Supabase plan metadata save warning:', metaErr);
-        }
-      }
-    }
-
-    // Push to Cloud Authoritatively
+    // Push to Cloud Authoritatively (handles single consolidated Supabase Auth + Backend sync)
     await pushUserDataToCloud(true);
 
     // Broadcast event to all open tabs and views
