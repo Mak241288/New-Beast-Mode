@@ -1,17 +1,22 @@
 import React, { useState, useEffect } from 'react';
 import { toast } from '../utils/toast';
 import { confirmAction } from '../utils/confirmDialog';
-import { Cloud, RefreshCw, WifiOff, CheckCircle2, Bookmark, Trash2, RotateCcw, Plus, Sparkles } from 'lucide-react';
+import { Cloud, RefreshCw, WifiOff, CheckCircle2, Bookmark, Trash2, RotateCcw, Plus, Sparkles, Clock } from 'lucide-react';
 import { api } from '../services/api';
+import { getCurrentSyncStatus } from '../utils/syncEngine';
 
 interface CloudSyncStatusBadgeProps {
   lang: 'ar' | 'en';
 }
 
 export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang }) => {
-  const [syncState, setSyncState] = useState<'synced' | 'syncing' | 'offline'>('synced');
+  const initial = getCurrentSyncStatus();
+  const [syncState, setSyncState] = useState<'synced' | 'syncing' | 'pending' | 'offline'>(
+    initial.status === 'error' ? 'pending' : initial.status
+  );
+  const [pendingCount, setPendingCount] = useState<number>(initial.pendingCount);
   const [lastSyncedText, setLastSyncedText] = useState<string>('');
-  const [lastSyncedTimestamp, setLastSyncedTimestamp] = useState<number>(Date.now());
+  const [lastSyncedTimestamp, setLastSyncedTimestamp] = useState<number>(initial.lastSyncedAt || Date.now());
   const [showTooltip, setShowTooltip] = useState<boolean>(false);
   const [showToast, setShowToast] = useState<boolean>(false);
   const [toastMsg, setToastMsg] = useState<string>('');
@@ -132,13 +137,19 @@ export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang
 
     const handleSyncStatus = (e: any) => {
       const status = e.detail?.status;
+      const count = typeof e.detail?.pendingCount === 'number' ? e.detail.pendingCount : getCurrentSyncStatus().pendingCount;
+      setPendingCount(count);
       if (status === 'syncing') {
         setSyncState('syncing');
       } else if (status === 'synced') {
         setSyncState('synced');
-        setLastSyncedTimestamp(e.detail?.timestamp || Date.now());
+        setLastSyncedTimestamp(e.detail?.lastSyncedAt || e.detail?.timestamp || Date.now());
+      } else if (status === 'pending') {
+        setSyncState('pending');
+      } else if (status === 'offline') {
+        setSyncState('offline');
       } else if (status === 'error') {
-        setSyncState(navigator.onLine ? 'offline' : 'offline');
+        setSyncState(navigator.onLine ? 'pending' : 'offline');
       }
     };
 
@@ -173,17 +184,17 @@ export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang
           gap: '5px',
           background: syncState === 'offline' 
             ? 'rgba(239, 68, 68, 0.1)' 
-            : syncState === 'syncing' 
+            : syncState === 'syncing' || syncState === 'pending'
             ? 'rgba(245, 158, 11, 0.1)' 
             : 'rgba(16, 185, 129, 0.08)',
           borderColor: syncState === 'offline' 
             ? 'rgba(239, 68, 68, 0.3)' 
-            : syncState === 'syncing' 
-            ? 'rgba(245, 158, 11, 0.3)' 
+            : syncState === 'syncing' || syncState === 'pending'
+            ? 'rgba(245, 158, 11, 0.35)' 
             : 'rgba(16, 185, 129, 0.25)',
           color: syncState === 'offline' 
             ? 'var(--danger)' 
-            : syncState === 'syncing' 
+            : syncState === 'syncing' || syncState === 'pending'
             ? '#f59e0b' 
             : 'var(--primary)',
           cursor: 'pointer',
@@ -195,6 +206,8 @@ export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang
           <RefreshCw size={13} className="spin-slow" />
         ) : syncState === 'offline' ? (
           <WifiOff size={13} />
+        ) : syncState === 'pending' ? (
+          <Clock size={13} />
         ) : (
           <Cloud size={13} />
         )}
@@ -203,13 +216,15 @@ export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang
             ? (isEn ? 'Syncing' : 'مزامنة') 
             : syncState === 'offline' 
             ? (isEn ? 'Offline' : 'أوفلاين') 
+            : syncState === 'pending'
+            ? (isEn ? `Local (${pendingCount || 1})` : `محلي (${pendingCount || 1})`)
             : (isEn ? 'Synced' : 'سحابي')}
         </span>
         <span style={{
           width: '6px',
           height: '6px',
           borderRadius: '50%',
-          background: syncState === 'offline' ? '#ef4444' : syncState === 'syncing' ? '#f59e0b' : '#10b981',
+          background: syncState === 'offline' ? '#ef4444' : syncState === 'syncing' || syncState === 'pending' ? '#f59e0b' : '#10b981',
           boxShadow: syncState === 'synced' ? '0 0 6px #10b981' : 'none',
         }} />
       </button>
@@ -288,9 +303,13 @@ export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang
             </div>
 
             <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-secondary)', lineHeight: '1.4' }}>
-              {isEn 
-                ? 'Your active routine, profile metrics, and recovery logs are synced automatically.' 
-                : 'جدولك التدريبي، بياناتك الرياضية، وسجلات الاستشفاء متزامنة سحابياً.'}
+              {pendingCount > 0
+                ? isEn
+                  ? `${pendingCount} change(s) saved locally and queued to upload automatically when online.`
+                  : `لديك ${pendingCount} تعديلات محفوظة محلياً وسيتم رفعها سحابياً فور توفر الإنترنت.`
+                : isEn
+                  ? 'Your active routine, profile metrics, and recovery logs are synced automatically across devices.'
+                  : 'جدولك التدريبي، بياناتك الرياضية، وسجلات الاستشفاء متزامنة تلقائياً بين أجهزتك.'}
             </p>
 
             {/* Force Sync Action */}

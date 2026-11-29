@@ -5,6 +5,19 @@ import { PRESET_WORKOUT_PLANS } from '../utils/presetWorkoutPlans';
 import { parseBulkWorkoutText } from '../utils/workoutParser';
 import { extractTextFromUploadedFile } from '../utils/docxExtractor';
 import { enrichParsedPlanWithCatalog, matchExerciseWithSuggestions } from '../utils/exerciseMatcher';
+import {
+  buildCloudProfileSnapshot,
+  clearSyncPending,
+  emitSyncStatus,
+  getPendingSyncEntities,
+  hasPendingSync,
+  isBrowserOffline,
+  markSyncPending,
+  mergeActivePlanByTimestamp,
+  mergePlanHistory,
+  mergeProfilesByTimestamp,
+  mergeWeightLogs,
+} from '../utils/syncEngine';
 import { planService } from './planService';
 
 // Module-level realtime channel & sync engine state
@@ -188,7 +201,57 @@ if (typeof window !== 'undefined') {
 
 let lastPushFailureTimestamp = 0;
 
+/**
+ * Persists a compact profile snapshot directly to Supabase Auth metadata (24/7, zero cold-start)
+ * and best-effort to public."User" table (RLS-isolated by user email).
+ */
+async function persistProfileDirectlyToSupabase(profile: Record<string, any>): Promise<boolean> {
+  if (isBrowserOffline()) return false;
+  const snapshot = buildCloudProfileSnapshot(profile);
+  let authSaved = false;
+
+  try {
+    const { error } = await supabase.auth.updateUser({
+      data: {
+        ...(snapshot.name ? { name: snapshot.name } : {}),
+        beast_profile: snapshot,
+      },
+    });
+    if (!error) authSaved = true;
+  } catch (err) {
+    console.warn('[CloudSync] Direct Supabase Auth profile save warning:', err);
+  }
+
+  // Best-effort mirror to public."User" table under RLS ("Users Can Update Own Profile")
+  if (snapshot.email) {
+    try {
+      const dbUpdate: Record<string, any> = { updatedAt: snapshot.updatedAt };
+      if (snapshot.name) dbUpdate.name = String(snapshot.name).trim();
+      if (snapshot.gender) dbUpdate.gender = String(snapshot.gender).toUpperCase();
+      if (snapshot.age !== undefined && !isNaN(Number(snapshot.age))) dbUpdate.age = Number(snapshot.age);
+      if (snapshot.height !== undefined && !isNaN(Number(snapshot.height))) dbUpdate.height = Number(snapshot.height);
+      if (snapshot.currentWeight !== undefined && !isNaN(Number(snapshot.currentWeight))) dbUpdate.currentWeight = Number(snapshot.currentWeight);
+      if (snapshot.targetWeight !== undefined && !isNaN(Number(snapshot.targetWeight))) dbUpdate.targetWeight = Number(snapshot.targetWeight);
+      if (snapshot.goal) dbUpdate.goal = String(snapshot.goal);
+      if (snapshot.workoutLocation) dbUpdate.workoutLocation = String(snapshot.workoutLocation).toUpperCase();
+      if (snapshot.fitnessLevel) dbUpdate.fitnessLevel = String(snapshot.fitnessLevel);
+      if (snapshot.injuries !== undefined) dbUpdate.injuries = snapshot.injuries;
+      await supabase.from('User').update(dbUpdate).eq('email', String(snapshot.email).trim().toLowerCase());
+    } catch {
+      // Non-fatal: Auth metadata is already saved
+    }
+  }
+
+  return authSaved;
+}
+
 export async function pushUserDataToCloud(immediate: boolean = false): Promise<void> {
+  // Respect offline state immediately without wasting network calls
+  if (isBrowserOffline()) {
+    emitSyncStatus('offline');
+    return;
+  }
+
   // If an auto-push failed recently, respect a 2-minute cooldown to prevent infinite server spam
   if (!immediate && Date.now() - lastPushFailureTimestamp < 120000) {
     return;
@@ -209,9 +272,14 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
     syncDebounceTimer = null;
   }
 
+  emitSyncStatus('syncing');
+
   try {
     const user = await getCurrentUser();
-    if (!user) return;
+    if (!user) {
+      emitSyncStatus('synced');
+      return;
+    }
 
     const localActivePlan = cacheStore.get('active_plan');
     const userProfile = cacheStore.get('user_profile');
@@ -246,13 +314,10 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
       } catch {}
     }
 
-    const finalPlanHistory = (Array.isArray(localPlanHistory) && localPlanHistory.length > 0)
-      ? localPlanHistory
-      : cloudPlanHistory;
+    const finalPlanHistory = mergePlanHistory(localPlanHistory as any[], cloudPlanHistory);
+    const finalActivePlan = mergeActivePlanByTimestamp(localActivePlan as any, cloudActivePlan);
 
-    const finalActivePlan = localActivePlan || cloudActivePlan;
-
-    // Push Sanitized Full Snapshot to Backend Database
+    // 1. Push Sanitized Full Snapshot to Backend Database (/api/sync/full-push)
     const cleanPayload = JSON.parse(JSON.stringify({
       userProfile: userProfile || undefined,
       activePlan: finalActivePlan || undefined,
@@ -268,10 +333,43 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
       body: JSON.stringify(cleanPayload),
     });
 
-    if (!res || res.error) {
-      lastPushFailureTimestamp = Date.now();
-    } else {
+    const backendSucceeded = Boolean(res && !res.error);
+
+    // 2. Zero Cold-Start Direct Supabase Persistence (always persist profile + prefs; fallback plan if backend unreachable)
+    let directSupabaseSucceeded = false;
+    const pending = getPendingSyncEntities();
+    if (!backendSucceeded || pending.includes('profile') || pending.includes('prefs') || immediate) {
+      const metadataPatch: Record<string, any> = {
+        beast_prefs: { theme: currentTheme, colorTheme: currentColorTheme, updatedAt: new Date().toISOString() },
+      };
+      if (userProfile) {
+        const snap = buildCloudProfileSnapshot(userProfile as Record<string, any>);
+        metadataPatch.beast_profile = snap;
+        if (snap.name) metadataPatch.name = snap.name;
+      }
+      if (!backendSucceeded && finalActivePlan) {
+        try {
+          const serializedPlan = JSON.stringify(finalActivePlan);
+          if (serializedPlan.length < 48000) {
+            metadataPatch.beast_active_plan = serializedPlan;
+          }
+        } catch {}
+      }
+      try {
+        const { error: metaErr } = await supabase.auth.updateUser({ data: metadataPatch });
+        if (!metaErr) directSupabaseSucceeded = true;
+      } catch {}
+      if (userProfile) {
+        await persistProfileDirectlyToSupabase(userProfile as Record<string, any>);
+      }
+    }
+
+    if (backendSucceeded || directSupabaseSucceeded) {
       lastPushFailureTimestamp = 0;
+      clearSyncPending();
+    } else {
+      lastPushFailureTimestamp = Date.now();
+      emitSyncStatus('pending');
     }
 
     // Dirty Checking: Skip realtime broadcast only if debounce mode and data hasn't changed
@@ -304,8 +402,76 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
     }
   } catch (err) {
     lastPushFailureTimestamp = Date.now();
+    emitSyncStatus(isBrowserOffline() ? 'offline' : 'error', err instanceof Error ? err.message : undefined);
     console.warn('[CloudSync] Sync push failed:', err);
   }
+}
+
+/**
+ * Guarantees pending profile/plan edits are flushed to cloud before logout wipes local cache.
+ * Guarded by a strict 2.5s timeout so logout never hangs even on poor connections.
+ */
+export async function flushSyncBeforeLogout(): Promise<void> {
+  if (syncDebounceTimer) {
+    clearTimeout(syncDebounceTimer);
+    syncDebounceTimer = null;
+  }
+  if (isBrowserOffline()) return;
+
+  const userProfile = cacheStore.get<Record<string, any>>('user_profile');
+  const shouldFlush = hasPendingSync() || Boolean(userProfile?.updatedAt);
+  if (!shouldFlush) return;
+
+  try {
+    await Promise.race([
+      (async () => {
+        if (userProfile) {
+          await persistProfileDirectlyToSupabase(userProfile);
+        }
+        await pushUserDataToCloud(true);
+      })(),
+      new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+    ]);
+  } catch {
+    // Non-fatal on logout
+  }
+}
+
+/**
+ * Registers browser online/offline listeners to auto-flush queued offline edits
+ * the instant connectivity is restored (e.g., walking out of a gym basement).
+ */
+export function registerOfflineSyncListeners(): () => void {
+  if (typeof window === 'undefined') return () => {};
+
+  const handleOnline = () => {
+    lastPushFailureTimestamp = 0;
+    if (hasPendingSync()) {
+      pushUserDataToCloud(true).catch(() => {});
+    } else {
+      emitSyncStatus('synced');
+    }
+  };
+
+  const handleOffline = () => {
+    emitSyncStatus('offline');
+  };
+
+  const handleVisibility = () => {
+    if (document.visibilityState === 'visible' && !isBrowserOffline() && hasPendingSync()) {
+      pushUserDataToCloud(true).catch(() => {});
+    }
+  };
+
+  window.addEventListener('online', handleOnline);
+  window.addEventListener('offline', handleOffline);
+  document.addEventListener('visibilitychange', handleVisibility);
+
+  return () => {
+    window.removeEventListener('online', handleOnline);
+    window.removeEventListener('offline', handleOffline);
+    document.removeEventListener('visibilitychange', handleVisibility);
+  };
 }
 
 /**
@@ -457,44 +623,25 @@ export async function syncUserDataFromCloud(): Promise<boolean> {
         const { user: serverUser, activePlan: serverPlan, workoutPlans: serverPlans, weightLogs: serverWeightLogs, checkIns: serverCheckIns } = pullRes.data;
         if (serverUser) {
           const localProf: any = cacheStore.get('user_profile') || {};
-          const localUpdated = localProf.updatedAt ? new Date(localProf.updatedAt).getTime() : 0;
-          const serverUpdated = serverUser.updatedAt ? new Date(serverUser.updatedAt).getTime() : 0;
-
-          let mergedUser: any;
-          if (serverUpdated > localUpdated) {
-            mergedUser = { ...localProf, ...serverUser };
-          } else {
-            // Local changes are newer or equal: preserve local weight and attributes
-            mergedUser = {
-              ...serverUser,
-              ...localProf,
-              currentWeight: localProf.currentWeight !== undefined && localProf.currentWeight !== null && localProf.currentWeight !== ''
-                ? Number(localProf.currentWeight)
-                : serverUser.currentWeight,
-              targetWeight: localProf.targetWeight !== undefined && localProf.targetWeight !== null && localProf.targetWeight !== ''
-                ? Number(localProf.targetWeight)
-                : serverUser.targetWeight,
-            };
-          }
+          const mergedUser = mergeProfilesByTimestamp(localProf, serverUser);
           cacheStore.set('user_profile', mergedUser);
           try {
             localStorage.setItem('beastmode_user_profile', JSON.stringify(mergedUser));
           } catch {}
         }
-        if (serverPlan && !cacheStore.get('active_plan')) {
-          cacheStore.set('active_plan', serverPlan);
+        if (serverPlan) {
+          const mergedActive = mergeActivePlanByTimestamp(cacheStore.get<any>('active_plan'), serverPlan);
+          if (mergedActive) cacheStore.set('active_plan', mergedActive);
         }
         if (Array.isArray(serverPlans) && serverPlans.length > 0) {
-          const localH = cacheStore.get<any[]>('plan_history');
-          if (!Array.isArray(localH) || localH.length === 0) {
-            cacheStore.set('plan_history', serverPlans);
-          }
+          const mergedHistory = mergePlanHistory(cacheStore.get<any[]>('plan_history'), serverPlans);
+          if (mergedHistory.length > 0) cacheStore.set('plan_history', mergedHistory);
         }
         if (Array.isArray(serverWeightLogs) && serverWeightLogs.length > 0) {
           const currentStats: any = cacheStore.get('user_stats') || {};
           cacheStore.set('user_stats', {
             ...currentStats,
-            weightHistory: serverWeightLogs,
+            weightHistory: mergeWeightLogs(currentStats.weightHistory, serverWeightLogs),
           });
         }
         if (Array.isArray(serverCheckIns) && serverCheckIns.length > 0) {
@@ -549,28 +696,37 @@ export async function syncUserDataFromCloud(): Promise<boolean> {
 
     if (finalProfile) {
       const localProf: any = cacheStore.get('user_profile') || {};
-      const localUpdated = localProf.updatedAt ? new Date(localProf.updatedAt).getTime() : 0;
-      const metaUpdated = finalProfile.updatedAt ? new Date(finalProfile.updatedAt).getTime() : 0;
-      if (metaUpdated > localUpdated) {
-        cacheStore.set('user_profile', { ...localProf, ...finalProfile });
-      }
+      const mergedProfile = mergeProfilesByTimestamp(localProf, finalProfile);
+      cacheStore.set('user_profile', mergedProfile);
+      try {
+        localStorage.setItem('beastmode_user_profile', JSON.stringify(mergedProfile));
+      } catch {}
     }
 
-    // Authoritatively hydrate custom plans from cloud to device ONLY if local is empty
-    const currentLocalHistory = cacheStore.get<any[]>('plan_history');
-    if (!Array.isArray(currentLocalHistory) || currentLocalHistory.length === 0) {
-      if (Array.isArray(finalHistory) && finalHistory.length > 0) {
-        cacheStore.set('plan_history', finalHistory);
-        if (finalPlan) {
-          cacheStore.set('active_plan', finalPlan);
-        } else {
-          const act = finalHistory.find((p: any) => p.active) || finalHistory[0];
-          if (act) cacheStore.set('active_plan', act);
+    // Timestamp-based 2-device plan reconciliation (Laptop edits flow to Mobile & vice versa)
+    const mergedMetaHistory = mergePlanHistory(cacheStore.get<any[]>('plan_history'), finalHistory);
+    if (mergedMetaHistory.length > 0) {
+      cacheStore.set('plan_history', mergedMetaHistory);
+    }
+    const mergedMetaActive = mergeActivePlanByTimestamp(cacheStore.get<any>('active_plan'), finalPlan);
+    if (mergedMetaActive) {
+      cacheStore.set('active_plan', mergedMetaActive);
+    } else if (mergedMetaHistory.length > 0) {
+      const act = mergedMetaHistory.find((p: any) => p.active) || mergedMetaHistory[0];
+      if (act) cacheStore.set('active_plan', act);
+    }
+
+    // Restore theme preferences across devices if present
+    const cloudPrefs = user.user_metadata?.beast_prefs;
+    if (cloudPrefs && typeof cloudPrefs === 'object') {
+      try {
+        if (cloudPrefs.theme && !localStorage.getItem('theme')) {
+          localStorage.setItem('theme', String(cloudPrefs.theme));
         }
-      } else if (finalPlan) {
-        cacheStore.set('active_plan', finalPlan);
-        cacheStore.set('plan_history', [finalPlan]);
-      }
+        if (cloudPrefs.colorTheme && !localStorage.getItem('color_theme')) {
+          localStorage.setItem('color_theme', String(cloudPrefs.colorTheme));
+        }
+      } catch {}
     }
 
     // Refresh memory cache via planService
@@ -973,25 +1129,14 @@ export const api = {
 
     inFlightProfilePromise = (async () => {
       try {
-        // 1. Try Backend Proxy (/api/auth/profile)
-        const backendRes = await fetchBackendApi('/auth/profile');
-        const userObj = backendRes?.user || (backendRes && typeof backendRes === 'object' && !backendRes.error && backendRes.email ? backendRes : null);
-        if (userObj && typeof userObj === 'object') {
-          const currentCached = cacheStore.get('user_profile') || {};
-          const merged = { ...currentCached, ...userObj };
-          cacheStore.set('user_profile', merged);
-          lastProfileFetchTime = Date.now();
-          return merged;
-        }
-
-        const user = await getCurrentUser();
         const currentCached: any = cacheStore.get('user_profile') || {};
+        const user = await getCurrentUser();
         const email = user?.email || currentCached.email;
 
-        // 2. Authoritative Cloud Profile from Supabase Auth user_metadata
-        let cloudProfile: any = null;
+        // 1. Authoritative Cloud Profile from Supabase Auth user_metadata (24/7, instant, zero cold-start)
+        let authCloudProfile: any = null;
         if (user?.user_metadata?.beast_profile) {
-          cloudProfile = typeof user.user_metadata.beast_profile === 'string'
+          authCloudProfile = typeof user.user_metadata.beast_profile === 'string'
             ? JSON.parse(user.user_metadata.beast_profile)
             : user.user_metadata.beast_profile;
         } else if (user?.user_metadata?.beast_sync_data) {
@@ -1000,34 +1145,47 @@ export const api = {
               ? JSON.parse(user.user_metadata.beast_sync_data)
               : user.user_metadata.beast_sync_data;
             if (syncData?.userProfile) {
-              cloudProfile = syncData.userProfile;
+              authCloudProfile = syncData.userProfile;
             }
           } catch {
             // Non-fatal
           }
         }
 
-        // Merge strategy: Cloud profile is the source of truth across all devices!
+        // 2. Try Backend Proxy (/api/auth/profile) — fallback to direct Supabase "User" table under RLS
+        let dbCloudProfile: any = null;
+        const backendRes = await fetchBackendApi('/auth/profile');
+        const userObj = backendRes?.user || (backendRes && typeof backendRes === 'object' && !backendRes.error && backendRes.email ? backendRes : null);
+        if (userObj && typeof userObj === 'object') {
+          dbCloudProfile = userObj;
+        } else if (email && !isBrowserOffline()) {
+          try {
+            const { data: sbUserRow } = await supabase
+              .from('User')
+              .select('id, name, email, gender, age, height, currentWeight, targetWeight, goal, workoutLocation, fitnessLevel, injuries, updatedAt')
+              .eq('email', String(email).trim().toLowerCase())
+              .maybeSingle();
+            if (sbUserRow) dbCloudProfile = sbUserRow;
+          } catch {
+            // Non-fatal
+          }
+        }
+
+        // Merge using Last-Write-Wins timestamps across Auth metadata, DB row, and Local Cache
+        const cloudWinner = mergeProfilesByTimestamp(authCloudProfile, dbCloudProfile);
         const mergedProfile: any = {
           email: email || 'athlete@beastmode.ai',
           name: user?.user_metadata?.name || 'Beast Athlete',
           onboardingCompleted: true,
           workoutReminder: false,
           isGoogleLinked: false,
-          ...currentCached,
-          ...(cloudProfile || {}),
+          ...mergeProfilesByTimestamp(currentCached, cloudWinner),
         };
 
-        // If cloud profile has values, use them over empty cached values
-        if (cloudProfile) {
-          Object.keys(cloudProfile).forEach((key) => {
-            if (cloudProfile[key] !== undefined && cloudProfile[key] !== null && cloudProfile[key] !== '') {
-              mergedProfile[key] = cloudProfile[key];
-            }
-          });
-        }
-
         cacheStore.set('user_profile', mergedProfile);
+        try {
+          localStorage.setItem('beastmode_user_profile', JSON.stringify(mergedProfile));
+        } catch {}
         lastProfileFetchTime = Date.now();
         return mergedProfile;
       } finally {
@@ -1083,29 +1241,29 @@ export const api = {
       });
     }
 
-    // Lightweight name update in Supabase Auth (Zero bloated metadata)
-    if (merged.name) {
-      try {
-        await supabase.auth.updateUser({
-          data: {
-            name: merged.name,
-          },
-        });
-      } catch (authErr) {
-        console.warn('[Supabase Auth Profile Update]:', authErr);
-      }
-    }
+    // Mark profile pending in persistent offline queue before network sync
+    markSyncPending('profile');
+    emitSyncStatus(isBrowserOffline() ? 'offline' : 'syncing');
 
-    // Sync to Backend Proxy
+    // Persist immediately in parallel to BOTH Direct Supabase (24/7 zero cold-start) & Backend Proxy
     let backendRes: any = null;
-    try {
-      backendRes = await fetchBackendApi('/auth/profile', {
+    const [supabaseSaved, backendResult] = await Promise.all([
+      persistProfileDirectlyToSupabase(merged).catch(() => false),
+      fetchBackendApi('/auth/profile', {
         method: 'PUT',
         body: JSON.stringify(merged),
-      });
-    } catch {}
+      }).catch(() => null),
+    ]);
+    backendRes = backendResult;
 
-    // Trigger non-blocking cloud push to sync backend database in background
+    const backendSaved = Boolean(backendRes && !backendRes.error);
+    if (supabaseSaved || backendSaved) {
+      clearSyncPending(['profile']);
+    } else {
+      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending');
+    }
+
+    // Trigger non-blocking cloud push to broadcast Realtime update & mirror remaining tables
     pushUserDataToCloud(false).catch(() => {});
 
     if (typeof window !== 'undefined') {

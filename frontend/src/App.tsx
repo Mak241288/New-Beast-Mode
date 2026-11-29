@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, Suspense, lazy } from 'react';
-import { api } from './services/api';
+import { api, flushSyncBeforeLogout, registerOfflineSyncListeners } from './services/api';
 import { supabase } from './services/supabase';
 import { ThemeToggle } from './components/ThemeToggle';
 import { Dumbbell, Calendar, BookOpen, TrendingUp, User, LogOut, Globe } from 'lucide-react';
@@ -141,6 +141,11 @@ function App() {
       // Ignore
     }
   };
+
+  useEffect(() => {
+    if (!token) return;
+    return registerOfflineSyncListeners();
+  }, [token]);
 
   useEffect(() => {
     // 0. Immediately clean OAuth code query parameter to prevent reuse
@@ -512,6 +517,12 @@ function App() {
   };
 
   const handleLogout = async () => {
+    // Flush any pending profile/plan edits to cloud BEFORE wiping local cache & signing out
+    try {
+      await flushSyncBeforeLogout();
+    } catch {
+      // Non-fatal
+    }
     try {
       await supabase.auth.signOut({ scope: 'local' });
     } catch {

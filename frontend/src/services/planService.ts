@@ -1,6 +1,7 @@
 import { cacheStore } from '../utils/cacheStore';
 import { supabase } from './supabase';
 import { pushUserDataToCloud, fetchBackendApi } from './api';
+import { markSyncPending } from '../utils/syncEngine';
 
 async function getCurrentUser() {
   try {
@@ -356,11 +357,12 @@ export const planService = {
       ];
     }
 
-    // Persist to memory
+    // Persist to memory & mark pending in persistent offline queue
     cacheStore.set('plan_history', updatedHistory);
     if (makeActive || normalized.active) {
       cacheStore.set('active_plan', normalized);
     }
+    markSyncPending('plan');
 
     // Push to Cloud Authoritatively
     await pushUserDataToCloud(true);
