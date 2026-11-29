@@ -275,10 +275,14 @@ export function enrichParsedPlanWithCatalog<T extends { days?: any[] }>(
 
     const enrichedExercises = day.exercises.map((ex: any) => {
       totalCount += 1;
+      const originalName = typeof ex.originalName === 'string' && ex.originalName.trim()
+        ? ex.originalName
+        : String(ex.name || '').trim();
+
       // Preserve already explicitly library-matched entries
       if (ex.matchStatus === 'matched' && ex.imageUrl && ex.matchedCatalogId) {
         matchedCount += 1;
-        return ex;
+        return { ...ex, originalName };
       }
 
       const result = matchExerciseWithSuggestions(ex.name || '', catalog, lang);
@@ -286,6 +290,7 @@ export function enrichParsedPlanWithCatalog<T extends { days?: any[] }>(
         matchedCount += 1;
         return {
           ...ex,
+          originalName,
           name: result.bestMatch.name,
           targetMuscle: result.bestMatch.targetMuscle,
           category: ex.category || result.bestMatch.category,
@@ -302,6 +307,7 @@ export function enrichParsedPlanWithCatalog<T extends { days?: any[] }>(
 
       return {
         ...ex,
+        originalName,
         matchStatus: 'review',
         matchConfidence: result.confidence,
         matchSuggestions: result.suggestions,

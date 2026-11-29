@@ -598,6 +598,7 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
                 ? ex
                 : {
                     ...ex,
+                    originalName: ex.originalName || ex.name,
                     name: suggestion.name,
                     targetMuscle: suggestion.targetMuscle,
                     weight: ex.weight && ex.weight !== 'As comfortable' ? ex.weight : suggestion.equipment,
@@ -607,6 +608,29 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
                     videoUrl: suggestion.videoUrl,
                     matchedCatalogId: suggestion.id,
                     matchStatus: 'matched',
+                  }
+            ),
+          }
+    );
+    setImportPreview({ ...importPreview, days: updatedDays });
+  };
+
+  const handleRevertOriginalName = (dayIdx: number, exIdx: number) => {
+    if (!importPreview) return;
+    const updatedDays = importPreview.days.map((d: any, dI: number) =>
+      dI !== dayIdx
+        ? d
+        : {
+            ...d,
+            exercises: (d.exercises || []).map((ex: any, eI: number) =>
+              eI !== exIdx
+                ? ex
+                : {
+                    ...ex,
+                    name: ex.originalName || ex.name,
+                    matchedCatalogId: undefined,
+                    imageUrl: '',
+                    matchStatus: 'review',
                   }
             ),
           }
@@ -1880,6 +1904,7 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
           handleUpdatePreviewEx={handleUpdatePreviewEx}
           handleSmartFillPreviewEx={handleSmartFillPreviewEx}
           onApplyInlineChip={handleApplyInlineChip}
+          onRevertOriginalName={handleRevertOriginalName}
           onAutoMatchAll={handleAutoMatchAllPreview}
           onOpenLibraryPickerForPreview={(dayIdx, exIdx) => {
             const targetDay = importPreview?.days?.[dayIdx];

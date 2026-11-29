@@ -92,7 +92,7 @@ describe('exerciseMatcher', () => {
           title: 'Day 1: Push',
           isRestDay: false,
           exercises: [
-            { name: 'Barbell Bench Press', sets: 4, reps: '8-10' },
+            { name: 'Incline DB Press', sets: 4, reps: '8-10' },
             { name: 'Mystery Custom Movement XYZ', sets: 3, reps: '12' },
           ],
         },
@@ -102,8 +102,11 @@ describe('exerciseMatcher', () => {
     const enriched = enrichParsedPlanWithCatalog(rawPlan, SAMPLE_CATALOG, 'en');
     expect(enriched.matchStats.total).toBe(2);
     expect(enriched.matchStats.matched).toBe(1);
+    expect(enriched.days[0].exercises[0].originalName).toBe('Incline DB Press');
+    expect(enriched.days[0].exercises[0].name).toBe('Incline Dumbbell Press');
     expect(enriched.days[0].exercises[0].matchStatus).toBe('matched');
-    expect(enriched.days[0].exercises[0].imageUrl).toContain('Barbell_Bench_Press');
+    expect(enriched.days[0].exercises[0].imageUrl).toContain('Incline_Dumbbell_Press');
+    expect(enriched.days[0].exercises[1].originalName).toBe('Mystery Custom Movement XYZ');
     expect(enriched.days[0].exercises[1].matchStatus).toBe('review');
   });
 

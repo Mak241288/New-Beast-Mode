@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Library, Search, Sparkles, Trash2, Upload, AlertTriangle } from 'lucide-react';
+import { CheckCircle2, Library, RotateCcw, Search, Sparkles, Trash2, Upload, AlertTriangle } from 'lucide-react';
 import { ExerciseImage } from '../ExerciseImage';
 import type { ExerciseMatchSuggestion } from '../../utils/exerciseMatcher';
 
@@ -21,6 +21,7 @@ interface ImportPlanModalProps {
   handleUpdatePreviewEx: (dayIdx: number, exIdx: number, field: string, value: any) => void;
   handleSmartFillPreviewEx: (dayIdx: number, exIdx: number) => void;
   onApplyInlineChip: (dayIdx: number, exIdx: number, suggestion: ExerciseMatchSuggestion) => void;
+  onRevertOriginalName: (dayIdx: number, exIdx: number) => void;
   onAutoMatchAll: () => void;
   onOpenLibraryPickerForPreview: (dayIdx: number, exIdx?: number) => void;
   onConfirmImport: () => void;
@@ -54,6 +55,7 @@ export const ImportPlanModal: React.FC<ImportPlanModalProps> = ({
   handleUpdatePreviewEx,
   handleSmartFillPreviewEx,
   onApplyInlineChip,
+  onRevertOriginalName,
   onAutoMatchAll,
   onOpenLibraryPickerForPreview,
   onConfirmImport,
@@ -469,6 +471,93 @@ export const ImportPlanModal: React.FC<ImportPlanModalProps> = ({
                                   </button>
                                 </div>
                               </div>
+
+                              {/* Before -> After Match Confirmation Strip (with 1-Click Revert & Alternatives) */}
+                              {isMatched &&
+                                typeof ex.originalName === 'string' &&
+                                ex.originalName.trim() !== '' &&
+                                ex.originalName.trim().toLowerCase() !== String(ex.name || '').trim().toLowerCase() && (() => {
+                                  const altChips = inlineChips
+                                    .filter((c) => c.id !== ex.matchedCatalogId && c.name !== ex.name)
+                                    .slice(0, 2);
+                                  const confPct =
+                                    typeof ex.matchConfidence === 'number' && ex.matchConfidence > 0
+                                      ? Math.round(ex.matchConfidence * 100)
+                                      : null;
+                                  return (
+                                    <div
+                                      style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        gap: '8px',
+                                        flexWrap: 'wrap',
+                                        paddingTop: '6px',
+                                        borderTop: '1px dashed rgba(16, 185, 129, 0.25)',
+                                        fontSize: '11px',
+                                      }}
+                                    >
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', color: 'var(--text-secondary)' }}>
+                                        <span>{isEn ? 'From file:' : 'من ملفك:'}</span>
+                                        <span
+                                          style={{
+                                            padding: '1px 7px',
+                                            borderRadius: '6px',
+                                            background: 'rgba(255,255,255,0.06)',
+                                            color: 'var(--text-primary)',
+                                            fontWeight: 700,
+                                          }}
+                                        >
+                                          {ex.originalName}
+                                        </span>
+                                        <span style={{ color: '#10b981', fontWeight: 800 }}>
+                                          {isEn ? '→' : '←'} {isEn ? 'Matched' : 'طوبق'}
+                                          {confPct ? ` (${confPct}%)` : ''}
+                                        </span>
+                                      </div>
+
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                        {altChips.map((chip) => (
+                                          <button
+                                            key={chip.id}
+                                            type="button"
+                                            onClick={() => onApplyInlineChip(dayIdx, exIdx, chip)}
+                                            className="secondary-btn"
+                                            style={{
+                                              padding: '2px 8px',
+                                              fontSize: '10.5px',
+                                              borderRadius: '999px',
+                                              borderColor: 'rgba(0, 210, 255, 0.3)',
+                                              color: 'var(--text-secondary)',
+                                            }}
+                                            title={isEn ? 'Switch to this library alternative' : 'التبديل لهذا البديل من المكتبة'}
+                                          >
+                                            ↻ {chip.name}
+                                          </button>
+                                        ))}
+                                        <button
+                                          type="button"
+                                          onClick={() => onRevertOriginalName(dayIdx, exIdx)}
+                                          className="secondary-btn"
+                                          style={{
+                                            padding: '2px 8px',
+                                            fontSize: '10.5px',
+                                            borderRadius: '999px',
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            gap: '4px',
+                                            borderColor: 'rgba(245, 158, 11, 0.35)',
+                                            color: '#f59e0b',
+                                          }}
+                                          title={isEn ? 'Keep original name from your file' : 'إرجاع الاسم الأصلي كما في ملفك'}
+                                        >
+                                          <RotateCcw size={10} />
+                                          <span>{isEn ? 'Keep Original' : 'إبقاء الأصلي'}</span>
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
 
                               {/* Inline 1-Tap Library Suggestion Chips for unmatched / review rows */}
                               {!isMatched && inlineChips.length > 0 && (
