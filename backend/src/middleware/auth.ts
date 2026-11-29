@@ -204,6 +204,7 @@ export interface AuthRequest extends Request {
   user?: {
     id: number;
     email: string;
+    authUid?: string;
   };
 }
 
@@ -228,7 +229,7 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
   }
 
   try {
-    let resolvedUser: { id: number; email: string } | null = null;
+    let resolvedUser: { id: number; email: string; authUid?: string } | null = null;
 
     // 2. Cryptographically verify signature with local JWT_SECRET using explicit algorithm
     try {
@@ -305,7 +306,10 @@ export const protect = async (req: AuthRequest, res: Response, next: NextFunctio
             }
           }
           if (dbUser) {
-            resolvedUser = { id: dbUser.id, email: dbUser.email };
+            const sub = typeof decodedPayload.sub === 'string' && /^[0-9a-f-]{36}$/i.test(decodedPayload.sub)
+              ? decodedPayload.sub
+              : undefined;
+            resolvedUser = { id: dbUser.id, email: dbUser.email, ...(sub ? { authUid: sub } : {}) };
           }
         }
       }

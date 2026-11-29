@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, Suspense, lazy } from 'react';
-import { api, flushSyncBeforeLogout, registerOfflineSyncListeners } from './services/api';
+import { api, flushSyncBeforeLogout, registerOfflineSyncListeners, resetCloudStateMemory } from './services/api';
+import { confirmAction } from './utils/confirmDialog';
 import { mergeActivePlanByTimestamp, mergeProfilesByTimestamp, mergeWeightLogs } from './utils/syncEngine';
 import { supabase } from './services/supabase';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -121,6 +122,7 @@ function App() {
       clearTimeout(watchdog);
       window.removeEventListener('beast_auth_unauthorized', handleUnauthorized);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleLanguageChange = (newLang: 'ar' | 'en') => {
@@ -239,10 +241,10 @@ function App() {
             await api.migrateGuestDataToUser(session.user).catch(() => null);
           }
 
-          // Await initial cloud hydration (3s cap) BEFORE mounting pages so real Profile & Plan load first
+          // Await initial cloud hydration (6s cap; ~200ms on user_cloud_state) BEFORE mounting pages
           await Promise.race([
             api.syncUserDataFromCloud().catch(() => {}),
-            new Promise((resolve) => setTimeout(resolve, 3000)),
+            new Promise((resolve) => setTimeout(resolve, 6000)),
           ]);
 
           // Handle password recovery link from Supabase email
@@ -297,7 +299,7 @@ function App() {
         // Sync cloud data across devices before updating UI
         await Promise.race([
           api.syncUserDataFromCloud().catch(() => {}),
-          new Promise((resolve) => setTimeout(resolve, 3000)),
+          new Promise((resolve) => setTimeout(resolve, 6000)),
         ]);
 
         if (event === 'PASSWORD_RECOVERY' || window.location.hash.includes('type=recovery')) {
@@ -603,19 +605,33 @@ function App() {
   };
 
   const handleLogout = async () => {
-    // Flush any pending profile/plan edits to cloud BEFORE wiping local cache & signing out
+    // Flush & verify any pending profile/plan edits in `user_cloud_state` BEFORE wiping local cache
+    let flushRes = { saved: true, hadPending: false };
     try {
-      await flushSyncBeforeLogout();
+      flushRes = await flushSyncBeforeLogout();
     } catch {
-      // Non-fatal
+      flushRes = { saved: false, hadPending: true };
     }
+
+    // Never silently wipe unverified local edits on explicit logout without warning the user
+    if (flushRes.hadPending && !flushRes.saved && token && !token.startsWith('bm_guest_')) {
+      const proceed = await confirmAction(
+        lang === 'en'
+          ? 'Some local edits have not finished syncing to the cloud yet. Log out anyway and discard unsynced changes?'
+          : 'بعض تعديلاتك لم تُرفع سحابياً بعد. هل تريد تسجيل الخروج رغم ذلك وفقدان التعديلات غير المرفوعة؟'
+      );
+      if (!proceed) return;
+    }
+
     try {
       await supabase.auth.signOut({ scope: 'local' });
     } catch {
       // Ignore
     }
+    resetCloudStateMemory();
     localStorage.removeItem('token');
     localStorage.removeItem('beast_last_view');
+    localStorage.removeItem('beastmode_user_profile');
     cacheStore.clearAll();
     setToken(null);
     try {

@@ -140,8 +140,12 @@ export const CloudSyncStatusBadge: React.FC<CloudSyncStatusBadgeProps> = ({ lang
     };
 
     const handleLocalSyncEvent = () => {
-      setLastSyncedTimestamp(Date.now());
-      setSyncState('synced');
+      const latest = getCurrentSyncStatus();
+      if (latest.pendingCount === 0) {
+        setLastSyncedTimestamp(Date.now());
+        setSyncState('synced');
+        setSyncErrorMsg('');
+      }
     };
 
     const handleSyncStatus = (e: any) => {

@@ -138,6 +138,26 @@ export const Profile: React.FC<ProfileProps> = ({ lang, onLanguageChange, onNavi
   const isFetchingProfileRef = React.useRef(false);
   const isMountedRef = React.useRef(true);
 
+  const applyHydratedProfile = (data: any) => {
+    if (!data || typeof data !== 'object' || !isMountedRef.current) return;
+    const normalized = { ...data };
+    if (normalized.birthDate) {
+      const parsedDate = new Date(normalized.birthDate);
+      if (!isNaN(parsedDate.getTime())) {
+        normalized.birthDate = parsedDate.toISOString().split('T')[0];
+      }
+    }
+    setProfile((prev: any) => {
+      const next = { ...prev };
+      for (const [k, v] of Object.entries(normalized)) {
+        if (v !== undefined && v !== null && v !== '') {
+          next[k] = v;
+        }
+      }
+      return next;
+    });
+  };
+
   const fetchProfile = async (force = false) => {
     if (isFetchingProfileRef.current) return;
     isFetchingProfileRef.current = true;
@@ -148,10 +168,7 @@ export const Profile: React.FC<ProfileProps> = ({ lang, onLanguageChange, onNavi
     try {
       const data = await api.getProfile(force);
       if (data && isMountedRef.current) {
-        if (data.birthDate) {
-          data.birthDate = new Date(data.birthDate).toISOString().split('T')[0];
-        }
-        setProfile((prev: any) => ({ ...prev, ...data }));
+        applyHydratedProfile(data);
         cacheStore.set('user_profile', data);
       }
     } catch (err) {
@@ -166,14 +183,25 @@ export const Profile: React.FC<ProfileProps> = ({ lang, onLanguageChange, onNavi
 
   useEffect(() => {
     isMountedRef.current = true;
-    fetchProfile();
+    fetchProfile(true);
     const handleCloudSync = () => {
-      fetchProfile(false);
+      const latestCached = cacheStore.get<any>('user_profile');
+      if (latestCached) {
+        applyHydratedProfile(latestCached);
+      } else {
+        fetchProfile(true);
+      }
+    };
+    const handleProfileUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail) applyHydratedProfile(detail);
     };
     window.addEventListener('beast_cloud_synced', handleCloudSync);
+    window.addEventListener('beast_profile_updated', handleProfileUpdated);
     return () => {
       isMountedRef.current = false;
       window.removeEventListener('beast_cloud_synced', handleCloudSync);
+      window.removeEventListener('beast_profile_updated', handleProfileUpdated);
     };
   }, []);
 
@@ -227,9 +255,17 @@ export const Profile: React.FC<ProfileProps> = ({ lang, onLanguageChange, onNavi
 
       const res = await api.updateProfile(sanitizedProfile);
       if (res) {
-        setProfile((prev: any) => ({ ...prev, ...res }));
+        applyHydratedProfile(res);
       }
-      setSuccessMsg(lang === 'en' ? 'Profile saved successfully!' : 'تم حفظ البيانات بنجاح!');
+      if (res?.cloudSaved === false) {
+        setSuccessMsg(
+          lang === 'en'
+            ? 'Saved locally — cloud sync pending (check sync badge).'
+            : 'تم الحفظ محلياً — بانتظار المزامنة السحابية (تحقق من أيقونة المزامنة بالأعلى).'
+        );
+      } else {
+        setSuccessMsg(lang === 'en' ? 'Profile saved & synced to cloud!' : 'تم حفظ ومزامنة البيانات سحابياً بنجاح!');
+      }
 
       if (res.needsPlanAdjustment && res.adjustmentSuggestion) {
         setAdjustmentText(res.adjustmentSuggestion);

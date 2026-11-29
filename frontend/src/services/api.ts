@@ -6,10 +6,8 @@ import { parseBulkWorkoutText } from '../utils/workoutParser';
 import { extractTextFromUploadedFile } from '../utils/docxExtractor';
 import { enrichParsedPlanWithCatalog, matchExerciseWithSuggestions } from '../utils/exerciseMatcher';
 import {
-  buildCloudProfileSnapshot,
   clearSyncPending,
   emitSyncStatus,
-  getPendingSyncEntities,
   hasPendingSync,
   isBrowserOffline,
   markSyncPending,
@@ -19,6 +17,9 @@ import {
   mergeWeightLogs,
 } from '../utils/syncEngine';
 import { planService } from './planService';
+import { saveCloudState, loadCloudState, resetCloudStateMemory } from './cloudStateService';
+
+export { resetCloudStateMemory };
 
 // Module-level realtime channel & sync engine state
 let realtimeChannel: any = null;
@@ -236,98 +237,6 @@ function isGuestModeActive(): boolean {
   }
 }
 
-/**
- * Persists a compact profile snapshot directly to Supabase Auth metadata (24/7, zero cold-start)
- * and mirrors to public."User" table (RLS-isolated by user email).
- * Also purges legacy oversized metadata keys (`beast_sync_data`, `beast_plan_history`) so GoTrue never rejects updates.
- */
-async function persistProfileDirectlyToSupabase(
-  profile: Record<string, any>,
-  extraData: Record<string, any> = {}
-): Promise<{ saved: boolean; error?: string }> {
-  if (isBrowserOffline()) return { saved: false, error: 'Offline' };
-  if (isGuestModeActive()) return { saved: false, error: 'Guest mode (local only)' };
-
-  const snapshot = buildCloudProfileSnapshot(profile);
-  let authSaved = false;
-  let dbSaved = false;
-  let lastError: string | undefined;
-
-  const basePayload: Record<string, any> = {
-    ...(snapshot.name ? { name: snapshot.name } : {}),
-    beast_profile: snapshot,
-    // Clean up legacy bloated keys that could cause Supabase Auth metadata limit errors
-    beast_sync_data: null,
-    beast_plan_history: null,
-    ...extraData,
-  };
-
-  try {
-    const { error } = await supabase.auth.updateUser({ data: basePayload });
-    if (!error) {
-      authSaved = true;
-    } else {
-      lastError = error.message;
-      // Retry once with minimal profile-only payload in case extraData (e.g. plan) exceeded size limit
-      if (Object.keys(extraData).length > 0) {
-        const { error: retryErr } = await supabase.auth.updateUser({
-          data: {
-            ...(snapshot.name ? { name: snapshot.name } : {}),
-            beast_profile: snapshot,
-            beast_sync_data: null,
-            beast_plan_history: null,
-          },
-        });
-        if (!retryErr) {
-          authSaved = true;
-          lastError = undefined;
-        } else {
-          lastError = retryErr.message;
-        }
-      }
-    }
-  } catch (err: any) {
-    lastError = err?.message || 'Supabase auth update failed';
-    console.warn('[CloudSync] Direct Supabase Auth profile save warning:', err);
-  }
-
-  // Mirror to public."User" table using EXACT Prisma schema column names under RLS
-  if (snapshot.email) {
-    try {
-      const dbUpdate: Record<string, any> = { updatedAt: snapshot.updatedAt };
-      if (snapshot.name) dbUpdate.name = String(snapshot.name).trim();
-      if (snapshot.gender) dbUpdate.gender = String(snapshot.gender).toUpperCase();
-      if (snapshot.age !== undefined && !isNaN(Number(snapshot.age))) dbUpdate.age = parseInt(String(snapshot.age), 10);
-      if (snapshot.birthDate) {
-        const parsedBirth = new Date(snapshot.birthDate);
-        if (!isNaN(parsedBirth.getTime())) dbUpdate.birthDate = parsedBirth.toISOString();
-      }
-      if (snapshot.height !== undefined && !isNaN(Number(snapshot.height))) dbUpdate.height = Number(snapshot.height);
-      if (snapshot.currentWeight !== undefined && !isNaN(Number(snapshot.currentWeight))) dbUpdate.currentWeight = Number(snapshot.currentWeight);
-      if (snapshot.targetWeight !== undefined && !isNaN(Number(snapshot.targetWeight))) dbUpdate.targetWeight = Number(snapshot.targetWeight);
-      const resolvedGoal = snapshot.fitnessGoal || snapshot.goal;
-      if (resolvedGoal) dbUpdate.fitnessGoal = String(resolvedGoal);
-      if (snapshot.workoutLocation) dbUpdate.workoutLocation = String(snapshot.workoutLocation).toUpperCase();
-      if (snapshot.fitnessLevel) dbUpdate.fitnessLevel = String(snapshot.fitnessLevel);
-      const resolvedDays = snapshot.daysPerWeek ?? snapshot.workoutDays;
-      if (resolvedDays !== undefined && !isNaN(Number(resolvedDays))) dbUpdate.daysPerWeek = parseInt(String(resolvedDays), 10);
-      if (snapshot.equipment !== undefined) dbUpdate.equipment = String(snapshot.equipment);
-      const resolvedMedical = snapshot.medicalConditions ?? snapshot.injuries;
-      if (resolvedMedical !== undefined) dbUpdate.medicalConditions = String(resolvedMedical);
-      if (typeof snapshot.workoutReminder === 'boolean') dbUpdate.workoutReminder = snapshot.workoutReminder;
-      if (snapshot.reminderTime) dbUpdate.reminderTime = String(snapshot.reminderTime);
-      if (typeof snapshot.onboardingCompleted === 'boolean') dbUpdate.onboardingCompleted = snapshot.onboardingCompleted;
-
-      const { error: dbErr } = await supabase.from('User').update(dbUpdate).eq('email', String(snapshot.email).trim().toLowerCase());
-      if (!dbErr) dbSaved = true;
-    } catch {
-      // Non-fatal: Auth metadata is already saved
-    }
-  }
-
-  return { saved: authSaved || dbSaved, error: authSaved || dbSaved ? undefined : lastError };
-}
-
 export async function pushUserDataToCloud(immediate: boolean = false): Promise<void> {
   // Respect offline state immediately without wasting network calls
   if (isBrowserOffline()) {
@@ -409,59 +318,49 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
     const finalPlanHistory = mergePlanHistory(localPlanHistory as any[], cloudPlanHistory);
     const finalActivePlan = mergeActivePlanByTimestamp(localActivePlan as any, cloudActivePlan);
 
-    // 1. Push Sanitized Full Snapshot to Backend Database (/api/sync/full-push)
-    const cleanPayload = JSON.parse(JSON.stringify({
-      userProfile: userProfile || undefined,
-      activePlan: finalActivePlan || undefined,
-      workoutPlans: finalPlanHistory || undefined,
-      weightLogs: (userStats as any)?.weightHistory || [],
-      checkIns: cacheStore.get('daily_check_ins') || [],
-      activeSession: activeGymSession || undefined,
-      clientTimestamp: Date.now(),
-    }));
-
-    const res = await fetchBackendApi('/sync/full-push', {
-      method: 'POST',
-      body: JSON.stringify(cleanPayload),
+    // SINGLE SOURCE OF TRUTH: Atomic verified upsert to `public.user_cloud_state`
+    // (Primary: Direct Supabase auth.uid() ~200ms -> Fallback: Backend PUT /api/sync/cloud-state)
+    const cloudSaveRes = await saveCloudState(fetchBackendApi, {
+      profile: userProfile as Record<string, any> | undefined,
+      active_plan: finalActivePlan || undefined,
+      plan_history: finalPlanHistory || undefined,
+      weight_logs: (userStats as any)?.weightHistory || [],
+      check_ins: (cacheStore.get('daily_check_ins') as any[]) || [],
+      prefs: { theme: currentTheme, colorTheme: currentColorTheme },
     });
 
-    const backendSucceeded = Boolean(res && !res.error);
+    let pushSucceeded = Boolean(cloudSaveRes.saved && cloudSaveRes.verified);
+    let pushError = cloudSaveRes.error;
 
-    // 2. Zero Cold-Start Direct Supabase Persistence (SINGLE compact call — NEVER store full workout plans inside JWT!)
-    let directSupabaseSucceeded = false;
-    let directSyncError: string | undefined;
-    const pending = getPendingSyncEntities();
-    if (!backendSucceeded || pending.includes('profile') || pending.includes('plan') || pending.includes('prefs') || immediate) {
-      const extraMeta: Record<string, any> = {
-        beast_prefs: { theme: currentTheme, colorTheme: currentColorTheme, updatedAt: new Date().toISOString() },
-        // Once Backend PostgreSQL has safely persisted the full plan & weight history, purge legacy bulky keys
-        // from Supabase user_metadata so JWT Authorization headers stay <1.5KB and never trigger Cloudflare/HTTP2 resets.
-        ...(backendSucceeded ? { beast_active_plan: null, beast_weight_logs: null } : {}),
-      };
+    // Graceful bridge ONLY if `user_cloud_state` SQL has not been applied yet in Supabase
+    if (!pushSucceeded && cloudSaveRes.tableNotReady) {
+      const cleanPayload = JSON.parse(JSON.stringify({
+        userProfile: userProfile || undefined,
+        activePlan: finalActivePlan || undefined,
+        workoutPlans: finalPlanHistory || undefined,
+        weightLogs: (userStats as any)?.weightHistory || [],
+        checkIns: cacheStore.get('daily_check_ins') || [],
+        activeSession: activeGymSession || undefined,
+        clientTimestamp: Date.now(),
+      }));
 
-      if (userProfile) {
-        const directRes = await persistProfileDirectlyToSupabase(userProfile as Record<string, any>, extraMeta);
-        directSupabaseSucceeded = directRes.saved;
-        directSyncError = directRes.error;
+      const res = await fetchBackendApi('/sync/full-push', {
+        method: 'POST',
+        body: JSON.stringify(cleanPayload),
+      });
+      if (res && !res.error) {
+        pushSucceeded = true;
       } else {
-        try {
-          const { error: metaErr } = await supabase.auth.updateUser({
-            data: { ...extraMeta, beast_sync_data: null, beast_plan_history: null },
-          });
-          if (!metaErr) directSupabaseSucceeded = true;
-          else directSyncError = metaErr.message;
-        } catch (err: any) {
-          directSyncError = err?.message;
-        }
+        pushError = [cloudSaveRes.error, lastBackendError].filter(Boolean).join(' | ');
       }
     }
 
-    if (backendSucceeded || directSupabaseSucceeded) {
+    if (pushSucceeded) {
       lastPushFailureTimestamp = 0;
       clearSyncPending();
     } else {
       lastPushFailureTimestamp = Date.now();
-      const combinedError = [directSyncError, lastBackendError].filter(Boolean).join(' | ') || 'Cloud sync failed';
+      const combinedError = pushError || lastBackendError || 'Cloud sync unverified';
       emitSyncStatus('pending', combinedError);
     }
 
@@ -501,32 +400,31 @@ export async function pushUserDataToCloud(immediate: boolean = false): Promise<v
 }
 
 /**
- * Guarantees pending profile/plan edits are flushed to cloud before logout wipes local cache.
- * Guarded by a strict 2.5s timeout so logout never hangs even on poor connections.
+ * Guarantees pending profile/plan edits are verified in `public.user_cloud_state` BEFORE logout wipes local cache.
+ * Completes in ~200ms via direct Supabase table; guarded by an 8s cap if Render fallback is needed.
  */
-export async function flushSyncBeforeLogout(): Promise<void> {
+export async function flushSyncBeforeLogout(): Promise<{ saved: boolean; hadPending: boolean }> {
   if (syncDebounceTimer) {
     clearTimeout(syncDebounceTimer);
     syncDebounceTimer = null;
   }
-  if (isBrowserOffline()) return;
 
   const userProfile = cacheStore.get<Record<string, any>>('user_profile');
-  const shouldFlush = hasPendingSync() || Boolean(userProfile?.updatedAt);
-  if (!shouldFlush) return;
+  const hadPending = hasPendingSync();
+  const shouldFlush = hadPending || Boolean(userProfile?.updatedAt && !isGuestModeActive());
+  if (!shouldFlush) return { saved: true, hadPending: false };
+  if (isBrowserOffline()) return { saved: false, hadPending: true };
 
   try {
-    await Promise.race([
-      (async () => {
-        if (userProfile) {
-          await persistProfileDirectlyToSupabase(userProfile);
-        }
-        await pushUserDataToCloud(true);
-      })(),
-      new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+    const result = await Promise.race([
+      saveCloudState(fetchBackendApi),
+      new Promise<{ saved: false; verified: false }>((resolve) =>
+        setTimeout(() => resolve({ saved: false, verified: false }), 8000)
+      ),
     ]);
+    return { saved: Boolean(result.saved && result.verified), hadPending };
   } catch {
-    // Non-fatal on logout
+    return { saved: false, hadPending };
   }
 }
 
@@ -715,7 +613,17 @@ export async function syncUserDataFromCloud(): Promise<boolean> {
     );
     if (!user && !hasBackendJwt) return false;
 
-    // 1. Pull Unified Snapshot from Backend Database (/api/sync/full-pull)
+    // 0. PRIMARY Single Source of Truth: Load complete state from `public.user_cloud_state` (~200ms)
+    const cloudLoadRes = await loadCloudState(fetchBackendApi).catch(() => ({
+      loaded: false,
+      exists: false,
+      source: 'none' as const,
+    }));
+    if (cloudLoadRes.loaded && cloudLoadRes.exists) {
+      return true;
+    }
+
+    // 1. Legacy one-time migration fallback: Pull from Backend relational DB (/api/sync/full-pull)
     try {
       const pullRes = await fetchBackendApi('/sync/full-pull');
       if (pullRes?.success && pullRes.data) {
@@ -1307,46 +1215,49 @@ export const api = {
         const user = await getCurrentUser();
         const email = user?.email || currentCached.email;
 
-        // 1. Authoritative Cloud Profile from Supabase Auth user_metadata (24/7, instant, zero cold-start)
+        // 0. PRIMARY Single Source of Truth: Load from `public.user_cloud_state` (~200ms)
+        let tableProfile: any = null;
+        if (!isGuestModeActive() && !isBrowserOffline()) {
+          const cloudRes = await loadCloudState(fetchBackendApi).catch(() => ({
+            loaded: false,
+            exists: false,
+            source: 'none' as const,
+            state: null,
+          }));
+          if (cloudRes.loaded && cloudRes.exists && cloudRes.state?.profile) {
+            tableProfile = cloudRes.state.profile;
+          }
+        }
+
+        // 1. Legacy Fallback (only when `user_cloud_state` has no row yet)
         let authCloudProfile: any = null;
-        if (user?.user_metadata?.beast_profile) {
-          authCloudProfile = typeof user.user_metadata.beast_profile === 'string'
-            ? JSON.parse(user.user_metadata.beast_profile)
-            : user.user_metadata.beast_profile;
-        } else if (user?.user_metadata?.beast_sync_data) {
-          try {
-            const syncData = typeof user.user_metadata.beast_sync_data === 'string'
-              ? JSON.parse(user.user_metadata.beast_sync_data)
-              : user.user_metadata.beast_sync_data;
-            if (syncData?.userProfile) {
-              authCloudProfile = syncData.userProfile;
-            }
-          } catch {
-            // Non-fatal
-          }
-        }
-
-        // 2. Try Backend Proxy (/api/auth/profile) — fallback to direct Supabase "User" table under RLS
         let dbCloudProfile: any = null;
-        const backendRes = await fetchBackendApi('/auth/profile');
-        const userObj = backendRes?.user || (backendRes && typeof backendRes === 'object' && !backendRes.error && backendRes.email ? backendRes : null);
-        if (userObj && typeof userObj === 'object') {
-          dbCloudProfile = userObj;
-        } else if (email && !isBrowserOffline()) {
-          try {
-            const { data: sbUserRow } = await supabase
-              .from('User')
-              .select('id, name, email, gender, age, birthDate, height, currentWeight, targetWeight, fitnessGoal, fitnessLevel, workoutLocation, daysPerWeek, equipment, medicalConditions, workoutReminder, reminderTime, onboardingCompleted, updatedAt')
-              .eq('email', String(email).trim().toLowerCase())
-              .maybeSingle();
-            if (sbUserRow) dbCloudProfile = sbUserRow;
-          } catch {
-            // Non-fatal
+        if (!tableProfile) {
+          if (user?.user_metadata?.beast_profile) {
+            authCloudProfile = typeof user.user_metadata.beast_profile === 'string'
+              ? JSON.parse(user.user_metadata.beast_profile)
+              : user.user_metadata.beast_profile;
+          } else if (user?.user_metadata?.beast_sync_data) {
+            try {
+              const syncData = typeof user.user_metadata.beast_sync_data === 'string'
+                ? JSON.parse(user.user_metadata.beast_sync_data)
+                : user.user_metadata.beast_sync_data;
+              if (syncData?.userProfile) {
+                authCloudProfile = syncData.userProfile;
+              }
+            } catch {
+              // Non-fatal
+            }
+          }
+
+          const backendRes = await fetchBackendApi('/auth/profile');
+          const userObj = backendRes?.user || (backendRes && typeof backendRes === 'object' && !backendRes.error && backendRes.email ? backendRes : null);
+          if (userObj && typeof userObj === 'object') {
+            dbCloudProfile = userObj;
           }
         }
 
-        // Merge using Last-Write-Wins timestamps across Auth metadata, DB row, and Local Cache
-        const cloudWinner = mergeProfilesByTimestamp(authCloudProfile, dbCloudProfile);
+        const cloudWinner = tableProfile || mergeProfilesByTimestamp(authCloudProfile, dbCloudProfile);
         const mergedProfile: any = {
           email: email || 'athlete@beastmode.ai',
           name: user?.user_metadata?.name || 'Beast Athlete',
@@ -1428,37 +1339,43 @@ export const api = {
     markSyncPending('profile');
     emitSyncStatus(isBrowserOffline() ? 'offline' : 'syncing');
 
-    // Persist immediately in parallel to BOTH Direct Supabase (24/7 zero cold-start) & Backend Proxy
+    // SINGLE SOURCE OF TRUTH: Atomic verified write to `public.user_cloud_state`
+    // (Primary: Direct Supabase auth.uid() ~200ms -> Fallback: Backend PUT /api/sync/cloud-state)
+    const cloudSaveRes = await saveCloudState(fetchBackendApi, { profile: merged });
+    let savedVerified = Boolean(cloudSaveRes.saved && cloudSaveRes.verified);
+    let saveError = cloudSaveRes.error;
     let backendRes: any = null;
-    const [supabaseRes, backendResult] = await Promise.all([
-      persistProfileDirectlyToSupabase(merged).catch(() => ({ saved: false, error: 'Supabase error' })),
-      fetchBackendApi('/auth/profile', {
+
+    // Graceful bridge ONLY if `user_cloud_state` SQL has not been created yet in Supabase
+    if (!savedVerified && cloudSaveRes.tableNotReady) {
+      backendRes = await fetchBackendApi('/auth/profile', {
         method: 'PUT',
         body: JSON.stringify(merged),
-      }).catch(() => null),
-    ]);
-    backendRes = backendResult;
-
-    const backendSaved = Boolean(backendRes && !backendRes.error);
-    if (supabaseRes.saved || backendSaved) {
-      clearSyncPending(['profile']);
-    } else {
-      const combinedError = [supabaseRes.error, lastBackendError].filter(Boolean).join(' | ') || 'Cloud sync failed';
-      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending', combinedError);
+      }).catch(() => null);
+      if (backendRes && !backendRes.error && backendRes.user) {
+        savedVerified = true;
+      } else {
+        saveError = [cloudSaveRes.error, lastBackendError].filter(Boolean).join(' | ');
+      }
     }
 
-    // Broadcast Realtime update cleanly without spamming duplicate updateUser calls
-    if (!supabaseRes.saved && !backendSaved) {
-      pushUserDataToCloud(false).catch(() => {});
+    if (savedVerified) {
+      clearSyncPending(['profile']);
+    } else {
+      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending', saveError || lastBackendError || 'Cloud save unverified');
     }
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('beast_profile_updated', { detail: merged }));
-      window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      if (savedVerified) {
+        window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      }
     }
 
     return {
       ...merged,
+      cloudSaved: savedVerified,
+      cloudError: savedVerified ? undefined : saveError,
       needsPlanAdjustment: backendRes?.needsPlanAdjustment || false,
       adjustmentSuggestion: backendRes?.adjustmentSuggestion || '',
     };
@@ -2337,35 +2254,43 @@ export const api = {
     markSyncPending('stats');
     emitSyncStatus(isBrowserOffline() ? 'offline' : 'syncing');
 
-    // 2. Persist immediately in a SINGLE Direct Supabase call + Backend Proxy in parallel
-    const compactWeightLogs = mergedHistory.slice(0, 30).map((entry) => ({
-      weight: entry.weight,
-      date: entry.date,
-      ...(entry.notes ? { notes: String(entry.notes).slice(0, 80) } : {}),
-    }));
+    // 2. SINGLE SOURCE OF TRUTH: Atomic verified write to `public.user_cloud_state`
+    const cloudSaveRes = await saveCloudState(fetchBackendApi, {
+      profile: updatedProfile,
+      weight_logs: mergedHistory,
+    });
 
-    const [directRes, backendRes] = await Promise.all([
-      persistProfileDirectlyToSupabase(updatedProfile, { beast_weight_logs: compactWeightLogs }).catch(() => ({ saved: false, error: 'Supabase error' })),
-      fetchBackendApi('/stats/weight-log', {
+    let savedVerified = Boolean(cloudSaveRes.saved && cloudSaveRes.verified);
+    let saveError = cloudSaveRes.error;
+
+    // Best-effort relational mirror (non-blocking if table already verified)
+    if (!savedVerified && cloudSaveRes.tableNotReady) {
+      const backendRes = await fetchBackendApi('/stats/weight-log', {
         method: 'POST',
         body: JSON.stringify({
           weight: weightNum,
           notes: weightData.notes,
           date: weightData.date,
         }),
-      }).catch(() => null),
-    ]);
+      }).catch(() => null);
+      if (backendRes && !backendRes.error) {
+        savedVerified = true;
+      } else {
+        saveError = [cloudSaveRes.error, lastBackendError].filter(Boolean).join(' | ');
+      }
+    }
 
-    const backendSaved = Boolean(backendRes && !backendRes.error);
-    if (directRes.saved || backendSaved) {
+    if (savedVerified) {
       clearSyncPending(['profile', 'stats']);
     } else {
-      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending', directRes.error);
+      emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending', saveError || lastBackendError || 'Cloud save unverified');
     }
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('beast_profile_updated', { detail: updatedProfile }));
-      window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      if (savedVerified) {
+        window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      }
     }
 
     return {

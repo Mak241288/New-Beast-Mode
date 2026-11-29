@@ -20,6 +20,191 @@ const parseSafeNumber = (val: any): number | null => {
 };
 
 export const syncController = {
+  /**
+   * Single Source of Truth: Fast single-query read from public.user_cloud_state
+   * (Same PostgreSQL table accessed directly by Supabase browser client via RLS)
+   */
+  async getCloudState(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const email = req.user?.email?.toLowerCase().trim();
+      const authUid = req.user?.authUid;
+      if (!email) {
+        res.status(401).json({ error: 'غير مصرح - معرف المستخدم غير صالح' });
+        return;
+      }
+
+      const rows = authUid
+        ? await prisma.$queryRaw<Array<Record<string, unknown>>>`
+            SELECT user_id, email, profile, active_plan, plan_history, weight_logs, check_ins, prefs, version, updated_at
+            FROM public.user_cloud_state
+            WHERE user_id = ${authUid}::uuid OR lower(email) = lower(${email})
+            ORDER BY updated_at DESC
+            LIMIT 1
+          `
+        : await prisma.$queryRaw<Array<Record<string, unknown>>>`
+            SELECT user_id, email, profile, active_plan, plan_history, weight_logs, check_ins, prefs, version, updated_at
+            FROM public.user_cloud_state
+            WHERE lower(email) = lower(${email})
+            ORDER BY updated_at DESC
+            LIMIT 1
+          `;
+
+      const row = rows[0] || null;
+      res.status(200).json({
+        success: true,
+        exists: Boolean(row),
+        state: row,
+      });
+    } catch (rawErr: unknown) {
+      const err = rawErr as { message?: string; code?: string };
+      const msg = String(err?.message || '');
+      if (msg.includes('user_cloud_state') && msg.includes('does not exist')) {
+        res.status(503).json({
+          success: false,
+          code: 'TABLE_NOT_READY',
+          error: 'جدول المزامنة user_cloud_state غير منشأ بعد في Supabase',
+        });
+        return;
+      }
+      logger.error('[SyncController] getCloudState error:', { message: msg });
+      res.status(500).json({ success: false, error: 'تعذر جلب الحالة السحابية' });
+    }
+  },
+
+  /**
+   * Single Source of Truth: Atomic verified upsert into public.user_cloud_state
+   * Returns { success: true, verified: true } ONLY when PostgreSQL returns the persisted row.
+   */
+  async saveCloudState(req: AuthRequest, res: Response): Promise<void> {
+    try {
+      const userIdInt = Number(req.user?.id);
+      const email = req.user?.email?.toLowerCase().trim();
+      let authUid = req.user?.authUid;
+
+      if (!email) {
+        res.status(401).json({ error: 'غير مصرح - معرف المستخدم غير صالح' });
+        return;
+      }
+
+      // Resolve auth.users UUID if request came from a Backend JWT (e.g., OTP/Google backend login)
+      if (!authUid) {
+        const authRows = await prisma.$queryRaw<Array<{ id: string }>>`
+          SELECT id::text AS id FROM auth.users WHERE lower(email) = lower(${email}) LIMIT 1
+        `;
+        authUid = authRows[0]?.id;
+      }
+
+      if (!authUid) {
+        res.status(404).json({
+          success: false,
+          verified: false,
+          error: 'تعذر العثور على هوية Supabase للمستخدم',
+        });
+        return;
+      }
+
+      const cleanBody = sanitize(req.body) || {};
+      const profileJson = JSON.stringify(cleanBody.profile && typeof cleanBody.profile === 'object' ? cleanBody.profile : {});
+      const activePlanJson = cleanBody.active_plan && typeof cleanBody.active_plan === 'object' ? JSON.stringify(cleanBody.active_plan) : null;
+      const planHistoryJson = JSON.stringify(Array.isArray(cleanBody.plan_history) ? cleanBody.plan_history.slice(0, 15) : []);
+      const weightLogsJson = JSON.stringify(Array.isArray(cleanBody.weight_logs) ? cleanBody.weight_logs.slice(0, 200) : []);
+      const checkInsJson = JSON.stringify(Array.isArray(cleanBody.check_ins) ? cleanBody.check_ins.slice(0, 90) : []);
+      const prefsJson = JSON.stringify(cleanBody.prefs && typeof cleanBody.prefs === 'object' ? cleanBody.prefs : {});
+
+      const savedRows = await prisma.$queryRaw<Array<{ user_id: string; version: number; updated_at: Date }>>`
+        INSERT INTO public.user_cloud_state (
+          user_id, email, profile, active_plan, plan_history, weight_logs, check_ins, prefs, version, updated_at
+        )
+        VALUES (
+          ${authUid}::uuid,
+          ${email},
+          ${profileJson}::jsonb,
+          ${activePlanJson}::jsonb,
+          ${planHistoryJson}::jsonb,
+          ${weightLogsJson}::jsonb,
+          ${checkInsJson}::jsonb,
+          ${prefsJson}::jsonb,
+          1,
+          NOW()
+        )
+        ON CONFLICT (user_id) DO UPDATE SET
+          email = EXCLUDED.email,
+          profile = CASE
+            WHEN EXCLUDED.profile <> '{}'::jsonb THEN EXCLUDED.profile
+            ELSE public.user_cloud_state.profile
+          END,
+          active_plan = COALESCE(EXCLUDED.active_plan, public.user_cloud_state.active_plan),
+          plan_history = CASE
+            WHEN jsonb_array_length(EXCLUDED.plan_history) > 0 THEN EXCLUDED.plan_history
+            ELSE public.user_cloud_state.plan_history
+          END,
+          weight_logs = CASE
+            WHEN jsonb_array_length(EXCLUDED.weight_logs) > 0 THEN EXCLUDED.weight_logs
+            ELSE public.user_cloud_state.weight_logs
+          END,
+          check_ins = CASE
+            WHEN jsonb_array_length(EXCLUDED.check_ins) > 0 THEN EXCLUDED.check_ins
+            ELSE public.user_cloud_state.check_ins
+          END,
+          prefs = EXCLUDED.prefs,
+          version = public.user_cloud_state.version + 1,
+          updated_at = NOW()
+        RETURNING user_id::text AS user_id, version, updated_at
+      `;
+
+      const saved = savedRows[0];
+      if (!saved?.user_id) {
+        res.status(500).json({ success: false, verified: false, error: 'لم يتم تأكيد حفظ الصف في قاعدة البيانات' });
+        return;
+      }
+
+      // Non-blocking best-effort mirror to public."User" for relational queries
+      if (userIdInt && cleanBody.profile && typeof cleanBody.profile === 'object') {
+        const p = cleanBody.profile;
+        const mirrorData: Record<string, unknown> = {};
+        if (typeof p.name === 'string' && p.name.trim()) mirrorData.name = p.name.trim().slice(0, 120);
+        if (typeof p.gender === 'string' && p.gender.trim()) mirrorData.gender = p.gender.trim().toUpperCase().slice(0, 20);
+        if (parseSafeNumber(p.height) !== null) mirrorData.height = parseSafeNumber(p.height);
+        if (parseSafeNumber(p.currentWeight) !== null) mirrorData.currentWeight = parseSafeNumber(p.currentWeight);
+        if (parseSafeNumber(p.targetWeight) !== null) mirrorData.targetWeight = parseSafeNumber(p.targetWeight);
+        if (parseSafeNumber(p.age) !== null) mirrorData.age = Math.round(parseSafeNumber(p.age)!);
+        if (parseSafeNumber(p.daysPerWeek) !== null) mirrorData.daysPerWeek = Math.round(parseSafeNumber(p.daysPerWeek)!);
+        if (typeof p.fitnessGoal === 'string' && p.fitnessGoal.trim()) mirrorData.fitnessGoal = p.fitnessGoal.trim().slice(0, 100);
+        if (typeof p.fitnessLevel === 'string' && p.fitnessLevel.trim()) mirrorData.fitnessLevel = p.fitnessLevel.trim().slice(0, 50);
+        if (typeof p.workoutLocation === 'string' && p.workoutLocation.trim()) mirrorData.workoutLocation = p.workoutLocation.trim().toUpperCase().slice(0, 40);
+        if (typeof p.equipment === 'string') mirrorData.equipment = p.equipment.slice(0, 300);
+        if (typeof p.medicalConditions === 'string') mirrorData.medicalConditions = p.medicalConditions.slice(0, 500);
+        if (typeof p.onboardingCompleted === 'boolean') mirrorData.onboardingCompleted = p.onboardingCompleted;
+
+        if (Object.keys(mirrorData).length > 0) {
+          prisma.user.update({ where: { id: userIdInt }, data: mirrorData }).catch(() => {});
+        }
+      }
+
+      res.status(200).json({
+        success: true,
+        verified: true,
+        userId: saved.user_id,
+        version: saved.version,
+        updatedAt: saved.updated_at,
+      });
+    } catch (rawErr: unknown) {
+      const err = rawErr as { message?: string };
+      const msg = String(err?.message || '');
+      if (msg.includes('user_cloud_state') && msg.includes('does not exist')) {
+        res.status(503).json({
+          success: false,
+          verified: false,
+          code: 'TABLE_NOT_READY',
+          error: 'جدول المزامنة user_cloud_state غير منشأ بعد في Supabase',
+        });
+        return;
+      }
+      logger.error('[SyncController] saveCloudState error:', { message: msg });
+      res.status(500).json({ success: false, verified: false, error: 'تعذر حفظ الحالة السحابية' });
+    }
+  },
+
   async fullPull(req: AuthRequest, res: Response): Promise<void> {
     try {
       const userId = Number(req.user?.id);
