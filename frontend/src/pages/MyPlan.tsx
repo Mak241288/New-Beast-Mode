@@ -923,7 +923,7 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
     }
   };
 
-  const handleActivatePlan = async (id: number) => {
+  const handleActivatePlan = async (id: string | number) => {
     try {
       const plan = await api.activateHistoricalPlan(id);
       setActivePlan(plan);
@@ -1088,7 +1088,6 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
       setShowPresetPlansModal(false);
       setSelectedDayIndex(1);
       await fetchHistory();
-      await fetchActivePlan();
       toast.show(
         lang === 'en'
           ? `🎉 Successfully activated: "${plan.title_en}"!`
@@ -1930,7 +1929,7 @@ export const MyPlan: React.FC<MyPlanProps> = ({ lang, onNavigate, onboardingComp
           loadingLabel={t.loading}
           weeksLabel={t.weeks}
           cancelLabel={t.cancel}
-          onActivatePlan={(id) => handleActivatePlan(Number(id))}
+          onActivatePlan={(id) => handleActivatePlan(id)}
           onClose={() => setShowHistory(false)}
         />
       )}

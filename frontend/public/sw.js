@@ -1,6 +1,6 @@
 // BeastMode AI Service Worker — High-Performance NetworkFirst PWA Cache
-const CACHE_NAME = 'beastmode-pwa-v6';
-const STATIC_CACHE = 'beastmode-static-v6';
+const CACHE_NAME = 'beastmode-pwa-v7';
+const STATIC_CACHE = 'beastmode-static-v7';
 
 const OFFLINE_SHELL = [
   '/',

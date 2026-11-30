@@ -1,17 +1,34 @@
 import { cacheStore } from '../utils/cacheStore';
-import { supabase } from './supabase';
-import { pushUserDataToCloud, fetchBackendApi } from './api';
-import { markSyncPending } from '../utils/syncEngine';
+import { fetchBackendApi } from './api';
+import { loadCloudState, saveCloudState } from './cloudStateService';
+import { clearSyncPending, emitSyncStatus, isBrowserOffline, markSyncPending } from '../utils/syncEngine';
 
-async function getCurrentUser() {
-  try {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (user) return user;
-    const { data: { session } } = await supabase.auth.getSession();
-    return session?.user || null;
-  } catch {
-    return null;
+async function syncPlansToCloudState(
+  activePlan: BeastPlan | null,
+  planHistory: BeastPlan[]
+): Promise<boolean> {
+  markSyncPending('plan');
+  emitSyncStatus(isBrowserOffline() ? 'offline' : 'syncing');
+
+  const cleanHistory = planHistory.filter((p) => p && !p.isDefaultPlaceholder);
+  const cleanActive = activePlan && !activePlan.isDefaultPlaceholder ? activePlan : (cleanHistory[0] || null);
+
+  const res = await saveCloudState(
+    fetchBackendApi,
+    {
+      active_plan: cleanActive,
+      plan_history: cleanHistory,
+    },
+    { replacePlans: true }
+  );
+
+  const ok = Boolean(res.saved && (res.verified || res.source === 'none'));
+  if (ok) {
+    clearSyncPending(['plan']);
+  } else {
+    emitSyncStatus(isBrowserOffline() ? 'offline' : 'pending', res.error || 'Plan cloud sync unverified');
   }
+  return ok;
 }
 
 export interface BeastExercise {
@@ -44,6 +61,7 @@ export interface BeastPlan {
   createdAt: string;
   updatedAt: string;
   durationWeeks?: number;
+  isDefaultPlaceholder?: boolean;
   days: BeastDay[];
   dayWorkouts: BeastDay[]; // Guaranteed identical reference
 }
@@ -222,6 +240,7 @@ export const normalizePlan = (raw: any, fallbackTitle = 'جدول تدريبي �
     createdAt,
     updatedAt,
     durationWeeks,
+    ...(raw.isDefaultPlaceholder ? { isDefaultPlaceholder: true } : {}),
     days: normalizedDays,
     dayWorkouts: normalizedDays, // Dual-alias guaranteed
   };
@@ -289,44 +308,37 @@ export const planService = {
       }
     }
 
-    // 3. Fallback to cloud only if local is completely empty (first time on new device or after re-login)
-    if (plans.length === 0) {
-      const user = await getCurrentUser();
-      if (user?.user_metadata?.beast_active_plan) {
-        try {
-          const rawActive = typeof user.user_metadata.beast_active_plan === 'string'
-            ? JSON.parse(user.user_metadata.beast_active_plan)
-            : user.user_metadata.beast_active_plan;
-          if (rawActive && typeof rawActive === 'object') {
-            const normActive = normalizePlan(rawActive);
-            normActive.active = true;
-            plans = [normActive];
+    // 3. If local is empty (or only holds a starter placeholder), load from `public.user_cloud_state` first
+    const hasOnlyPlaceholder = plans.length > 0 && plans.every((p) => p.isDefaultPlaceholder);
+    if (plans.length === 0 || hasOnlyPlaceholder) {
+      try {
+        const cloudRes = await loadCloudState(fetchBackendApi);
+        if (cloudRes.loaded && cloudRes.exists && cloudRes.state) {
+          const fromCloud: any[] = [];
+          if (cloudRes.state.active_plan) fromCloud.push({ ...cloudRes.state.active_plan, active: true });
+          if (Array.isArray(cloudRes.state.plan_history)) fromCloud.push(...cloudRes.state.plan_history);
+          const cleanCloud = deduplicatePlans(fromCloud).filter((p) => !p.isDefaultPlaceholder);
+          if (cleanCloud.length > 0) {
+            plans = cleanCloud;
           }
-        } catch {}
-      }
-      if (user?.user_metadata?.beast_plan_history) {
-        try {
-          const rawHistory = typeof user.user_metadata.beast_plan_history === 'string'
-            ? JSON.parse(user.user_metadata.beast_plan_history)
-            : user.user_metadata.beast_plan_history;
-          if (Array.isArray(rawHistory) && rawHistory.length > 0) {
-            plans = deduplicatePlans([...plans, ...rawHistory]);
-          }
-        } catch {}
-      }
-      if (plans.length > 0) {
-        cacheStore.set('plan_history', plans);
-        const activeFromCloud = plans.find((p) => p.active) || plans[0];
-        if (activeFromCloud) cacheStore.set('active_plan', activeFromCloud);
-      }
+        }
+      } catch {}
+    }
+
+    // Drop any starter placeholder whenever real user plans exist
+    const realPlans = plans.filter((p) => !p.isDefaultPlaceholder);
+    if (realPlans.length > 0) {
+      plans = realPlans;
     }
 
     // If still empty, create a clearly marked starter placeholder (timestamp epoch 0 so real cloud plans ALWAYS beat it)
     if (plans.length === 0) {
-      const defaultPlan: any = normalizePlan(null, 'جدولي التدريبي الأساسي ⚡');
-      defaultPlan.active = true;
-      defaultPlan.updatedAt = '1970-01-01T00:00:00.000Z';
-      defaultPlan.isDefaultPlaceholder = true;
+      const defaultPlan: BeastPlan = {
+        ...normalizePlan(null, 'جدولي التدريبي الأساسي ⚡'),
+        active: true,
+        updatedAt: '1970-01-01T00:00:00.000Z',
+        isDefaultPlaceholder: true,
+      };
       plans = [defaultPlan];
     }
 
@@ -351,22 +363,26 @@ export const planService = {
 
   // 3. Save or update a plan atomically
   save: async (rawPlan: any, makeActive = true): Promise<BeastPlan> => {
+    const nowIso = new Date().toISOString();
     const normalized = normalizePlan(rawPlan);
+    normalized.updatedAt = nowIso;
+    delete normalized.isDefaultPlaceholder;
     if (makeActive) {
       normalized.active = true;
     }
 
-    const currentPlans = await planService.getAll();
+    // Filter out any starter placeholder before merging the newly saved real plan
+    const currentPlans = (await planService.getAll()).filter((p) => !p.isDefaultPlaceholder);
     let updatedHistory: BeastPlan[];
 
     const existingIdx = currentPlans.findIndex(
-      (p) => isSamePlanId(p.id, normalized.id) || (p.title === normalized.title && String(p.id).startsWith('plan_'))
+      (p) => isSamePlanId(p.id, normalized.id) || (p.title.trim().toLowerCase() === normalized.title.trim().toLowerCase() && String(p.id).startsWith('plan_'))
     );
 
     if (existingIdx >= 0) {
       updatedHistory = currentPlans.map((p, idx) => {
         if (idx === existingIdx) {
-          return { ...normalized, active: makeActive ? true : p.active };
+          return { ...normalized, active: makeActive ? true : p.active, updatedAt: nowIso };
         }
         return makeActive ? { ...p, active: false } : p;
       });
@@ -377,48 +393,24 @@ export const planService = {
       ];
     }
 
-    // Stamp authoritative save timestamp and clear any placeholder marker
-    normalized.updatedAt = new Date().toISOString();
-    delete (normalized as any).isDefaultPlaceholder;
+    const activeNow = makeActive ? normalized : (updatedHistory.find((p) => p.active) || normalized);
 
-    // Persist to memory & mark pending in persistent offline queue
+    // Persist locally immediately for 0ms UI responsiveness
     cacheStore.set('plan_history', updatedHistory);
-    if (makeActive || normalized.active) {
-      cacheStore.set('active_plan', normalized);
-    }
-    markSyncPending('plan');
+    cacheStore.set('active_plan', activeNow);
 
-    // Push to Cloud Authoritatively (handles single consolidated Supabase Auth + Backend sync)
-    await pushUserDataToCloud(true);
+    // Push atomically & verified to Single Source of Truth (`public.user_cloud_state`)
+    const cloudSaved = await syncPlansToCloudState(activeNow, updatedHistory);
 
     // Broadcast event to all open tabs and views
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('beast_plan_changed', {
-          detail: { activePlan: makeActive ? normalized : cacheStore.get('active_plan'), plans: updatedHistory },
+          detail: { activePlan: activeNow, plans: updatedHistory },
         })
       );
-      window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
-    }
-
-    // Direct Supabase table sync fallback
-    const user = await getCurrentUser();
-    const rawUserId = (user as any)?.user_metadata?.backend_id || (user as any)?.backend_id || (typeof user?.id === 'number' ? user.id : null);
-    const numericUserId = typeof rawUserId === 'number' ? rawUserId : (parseInt(String(rawUserId), 10) || null);
-
-    if (numericUserId && normalized.title) {
-      try {
-        await supabase.from('WorkoutPlan').upsert({
-          id: typeof normalized.id === 'number' ? normalized.id : undefined,
-          userId: numericUserId,
-          title: normalized.title,
-          active: normalized.active,
-          durationWeeks: normalized.durationWeeks || 4,
-          startDate: (normalized as any).startDate ? new Date((normalized as any).startDate).toISOString() : new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-        });
-      } catch (err) {
-        console.warn('[Supabase plan upsert non-fatal]:', err);
+      if (cloudSaved) {
+        window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
       }
     }
 
@@ -427,37 +419,40 @@ export const planService = {
 
   // 4. Activate an existing plan by ID
   activate: async (planId: string | number): Promise<BeastPlan> => {
-    const plans = await planService.getAll();
+    const plans = (await planService.getAll()).filter((p) => !p.isDefaultPlaceholder);
     const target = plans.find((p) => isSamePlanId(p.id, planId));
     if (!target) {
       throw new Error('Plan not found');
     }
 
-    target.active = true;
-    target.updatedAt = new Date().toISOString();
+    const nowIso = new Date().toISOString();
+    const activatedTarget: BeastPlan = { ...target, active: true, updatedAt: nowIso };
+    delete activatedTarget.isDefaultPlaceholder;
 
     const updatedHistory = plans.map((p) => {
       if (isSamePlanId(p.id, planId)) {
-        return { ...p, active: true, updatedAt: new Date().toISOString() };
+        return activatedTarget;
       }
       return { ...p, active: false };
     });
 
     cacheStore.set('plan_history', updatedHistory);
-    cacheStore.set('active_plan', target);
+    cacheStore.set('active_plan', activatedTarget);
 
-    await pushUserDataToCloud(true);
+    const cloudSaved = await syncPlansToCloudState(activatedTarget, updatedHistory);
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('beast_plan_changed', {
-          detail: { activePlan: target, plans: updatedHistory },
+          detail: { activePlan: activatedTarget, plans: updatedHistory },
         })
       );
-      window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      if (cloudSaved) {
+        window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      }
     }
 
-    return target;
+    return activatedTarget;
   },
 
   // 5. Rename a plan
@@ -467,10 +462,12 @@ export const planService = {
 
     const plans = await planService.getAll();
     let targetPlan: BeastPlan | null = null;
+    const nowIso = new Date().toISOString();
 
     const updatedHistory = plans.map((p) => {
       if (isSamePlanId(p.id, planId)) {
-        targetPlan = { ...p, title: trimmed, updatedAt: new Date().toISOString() };
+        targetPlan = { ...p, title: trimmed, updatedAt: nowIso };
+        delete targetPlan.isDefaultPlaceholder;
         return targetPlan;
       }
       return p;
@@ -479,19 +476,22 @@ export const planService = {
     if (!targetPlan) throw new Error('Plan not found');
 
     cacheStore.set('plan_history', updatedHistory);
-    if ((targetPlan as any).active) {
+    const activeNow = (targetPlan as BeastPlan).active ? (targetPlan as BeastPlan) : (cacheStore.get<BeastPlan>('active_plan') || updatedHistory[0]);
+    if ((targetPlan as BeastPlan).active) {
       cacheStore.set('active_plan', targetPlan);
     }
 
-    await pushUserDataToCloud(true);
+    const cloudSaved = await syncPlansToCloudState(activeNow, updatedHistory);
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('beast_plan_changed', {
-          detail: { activePlan: cacheStore.get('active_plan'), plans: updatedHistory },
+          detail: { activePlan: activeNow, plans: updatedHistory },
         })
       );
-      window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      if (cloudSaved) {
+        window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      }
     }
 
     return targetPlan;
@@ -499,32 +499,37 @@ export const planService = {
 
   // 6. Duplicate a plan
   duplicate: async (planId: string | number): Promise<BeastPlan> => {
-    const plans = await planService.getAll();
+    const plans = (await planService.getAll()).filter((p) => !p.isDefaultPlaceholder);
     const source = plans.find((p) => isSamePlanId(p.id, planId));
     if (!source) throw new Error('Source plan not found');
 
+    const nowIso = new Date().toISOString();
     const newId = `plan_${Date.now()}_${Math.random().toString(36).substring(2, 5)}`;
     const duplicated: BeastPlan = {
       ...JSON.parse(JSON.stringify(source)),
       id: newId,
       title: `${source.title} (نسخة مكررة)`,
       active: false,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
+    delete duplicated.isDefaultPlaceholder;
 
     const updatedHistory = [duplicated, ...plans];
+    const activeNow = cacheStore.get<BeastPlan>('active_plan') || updatedHistory.find((p) => p.active) || updatedHistory[0];
     cacheStore.set('plan_history', updatedHistory);
 
-    await pushUserDataToCloud(true);
+    const cloudSaved = await syncPlansToCloudState(activeNow, updatedHistory);
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
         new CustomEvent('beast_plan_changed', {
-          detail: { activePlan: cacheStore.get('active_plan'), plans: updatedHistory },
+          detail: { activePlan: activeNow, plans: updatedHistory },
         })
       );
-      window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      if (cloudSaved) {
+        window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      }
     }
 
     return duplicated;
@@ -542,31 +547,21 @@ export const planService = {
 
     let nextActive = cacheStore.get<BeastPlan>('active_plan');
     if (wasActive || !nextActive || isSamePlanId(nextActive.id, planId)) {
-      updatedHistory[0].active = true;
+      updatedHistory[0] = { ...updatedHistory[0], active: true, updatedAt: new Date().toISOString() };
       nextActive = updatedHistory[0];
       cacheStore.set('active_plan', nextActive);
     }
 
     cacheStore.set('plan_history', updatedHistory);
 
-    // 1. Delete on Backend if it has a numeric ID
+    // Delete on legacy backend table if it has a numeric ID (best-effort)
     const numId = typeof planId === 'number' ? planId : (typeof planId === 'string' && /^\d+$/.test(planId) ? parseInt(planId, 10) : null);
     if (numId) {
       fetchBackendApi(`/workout/plan/${numId}`, { method: 'DELETE' }).catch(() => {});
     }
 
-    // 2. Clean up Supabase Auth user_metadata so deleted plans never resurrect
-    try {
-      await supabase.auth.updateUser({
-        data: {
-          beast_active_plan: JSON.stringify(nextActive),
-          beast_plan_history: JSON.stringify(updatedHistory),
-        },
-      });
-    } catch {}
-
-    // 3. Push authoritative clean list to cloud
-    await pushUserDataToCloud(true);
+    // Push authoritative remaining list to `public.user_cloud_state` (NEVER touches JWT user_metadata!)
+    const cloudSaved = await syncPlansToCloudState(nextActive, updatedHistory);
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
@@ -574,7 +569,9 @@ export const planService = {
           detail: { activePlan: nextActive, plans: updatedHistory },
         })
       );
-      window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      if (cloudSaved) {
+        window.dispatchEvent(new CustomEvent('beast_cloud_synced'));
+      }
     }
 
     return { success: true, activePlan: nextActive };

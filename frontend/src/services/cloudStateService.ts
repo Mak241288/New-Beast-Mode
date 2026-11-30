@@ -109,7 +109,8 @@ function stripDefaultPlaceholder(plan: any): Record<string, any> | null {
  */
 export function buildMergedCloudStatePayload(
   email: string,
-  overrides: Partial<Pick<CloudStateRow, 'profile' | 'active_plan' | 'plan_history' | 'weight_logs' | 'check_ins' | 'prefs'>> = {}
+  overrides: Partial<Pick<CloudStateRow, 'profile' | 'active_plan' | 'plan_history' | 'weight_logs' | 'check_ins' | 'prefs'>> = {},
+  options: { replacePlans?: boolean } = {}
 ): CloudStateRow {
   const cleanEmail = String(email || '').trim().toLowerCase();
   const cachedProfile = cacheStore.get<Record<string, any>>('user_profile') || {};
@@ -125,13 +126,17 @@ export function buildMergedCloudStatePayload(
 
   const localActivePlan = stripDefaultPlaceholder(overrides.active_plan ?? cacheStore.get<any>('active_plan'));
   const cloudActivePlan = stripDefaultPlaceholder(lastLoadedCloudRow?.active_plan);
-  const mergedActivePlan = mergeActivePlanByTimestamp(localActivePlan, cloudActivePlan);
+  const mergedActivePlan = options.replacePlans
+    ? (localActivePlan ?? cloudActivePlan)
+    : mergeActivePlanByTimestamp(localActivePlan, cloudActivePlan);
 
   const localHistoryRaw = Array.isArray(overrides.plan_history)
     ? overrides.plan_history
     : (cacheStore.get<any[]>('plan_history') || []);
   const cleanLocalHistory = localHistoryRaw.filter((p) => p && !p.isDefaultPlaceholder);
-  const mergedHistory = mergePlanHistory(cleanLocalHistory, lastLoadedCloudRow?.plan_history).slice(0, 15);
+  const mergedHistory = options.replacePlans
+    ? cleanLocalHistory.slice(0, 15)
+    : mergePlanHistory(cleanLocalHistory, lastLoadedCloudRow?.plan_history).slice(0, 15);
 
   const userStats: any = cacheStore.get('user_stats') || {};
   const localWeights = Array.isArray(overrides.weight_logs)
@@ -292,7 +297,8 @@ function cleanupLegacyJwtMetadataOnce(sessionUser: any): void {
  */
 export async function saveCloudState(
   fetchBackend: BackendFetcher,
-  overrides: Partial<Pick<CloudStateRow, 'profile' | 'active_plan' | 'plan_history' | 'weight_logs' | 'check_ins' | 'prefs'>> = {}
+  overrides: Partial<Pick<CloudStateRow, 'profile' | 'active_plan' | 'plan_history' | 'weight_logs' | 'check_ins' | 'prefs'>> = {},
+  options: { replacePlans?: boolean } = {}
 ): Promise<SaveCloudStateResult> {
   if (isGuestMode()) {
     clearSyncPending();
@@ -313,7 +319,7 @@ export async function saveCloudState(
 
   const cachedProf = cacheStore.get<Record<string, any>>('user_profile') || {};
   const email = (session?.user?.email || overrides.profile?.email || cachedProf.email || '').trim().toLowerCase();
-  const payload = buildMergedCloudStatePayload(email, overrides);
+  const payload = buildMergedCloudStatePayload(email, overrides, options);
 
   let supabaseError: string | undefined;
   let tableNotReady = false;

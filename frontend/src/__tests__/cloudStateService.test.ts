@@ -235,4 +235,47 @@ describe('cloudStateService — Single Source of Truth', () => {
     expect(res.source).toBe('backend_api');
     expect(cacheStore.get<any>('user_profile')?.height).toBe(185);
   });
+
+  it('replaces active_plan & plan_history authoritatively on plan switch/delete when replacePlans is true', () => {
+    const planA = {
+      id: 'plan_aaa',
+      title: 'Old Plan A',
+      active: true,
+      updatedAt: '2026-11-29T10:00:00.000Z',
+      dayWorkouts: [{ dayIndex: 1, title: 'Day 1', exercises: [{ id: 1, name: 'Squat' }] }],
+    };
+    const planB = {
+      id: 'plan_bbb',
+      title: 'New Plan B',
+      active: true,
+      updatedAt: '2026-11-30T06:00:00.000Z',
+      dayWorkouts: [{ dayIndex: 1, title: 'Push', exercises: [{ id: 2, name: 'Bench' }] }],
+    };
+
+    hydrateLocalCacheFromCloudState({
+      user_id: 'uid-5555',
+      email: 'athlete@fit.mkhateeb.com',
+      profile: { name: 'Mohammad', height: 180, updatedAt: '2026-11-29T10:00:00.000Z' },
+      active_plan: planA,
+      plan_history: [planA],
+      weight_logs: [],
+      check_ins: [],
+      prefs: {},
+    });
+
+    // User switches to Plan B and deletes Plan A
+    const payload = buildMergedCloudStatePayload(
+      'athlete@fit.mkhateeb.com',
+      {
+        active_plan: planB,
+        plan_history: [planB],
+      },
+      { replacePlans: true }
+    );
+
+    expect(payload.active_plan?.id).toBe('plan_bbb');
+    expect(payload.plan_history).toHaveLength(1);
+    expect(payload.plan_history[0].id).toBe('plan_bbb');
+    expect(payload.profile.height).toBe(180);
+  });
 });

@@ -1616,23 +1616,13 @@ export const api = {
   plan: planService,
 
   getActivePlan: async () => {
-    // 1. Try Backend Proxy (/api/workout/active)
-    const backendRes = await fetchBackendApi('/workout/active');
-    const planData = backendRes?.plan || backendRes;
-    if (planData && Array.isArray(planData.dayWorkouts)) {
-      return planData;
-    }
+    // Single Source of Truth: always read from planService (hydrated from public.user_cloud_state)
+    // Never overwrite user's active plan with stale legacy /workout/active relational rows.
     return planService.getActive();
   },
 
   getPlanHistory: async () => {
-    // 1. Try Backend Proxy (/api/workout/history)
-    const backendRes = await fetchBackendApi('/workout/history');
-    if (Array.isArray(backendRes?.plans)) {
-      return backendRes.plans;
-    } else if (Array.isArray(backendRes)) {
-      return backendRes;
-    }
+    // Single Source of Truth: always read from planService (hydrated from public.user_cloud_state)
     return planService.getAll();
   },
 
